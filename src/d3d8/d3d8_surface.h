@@ -33,17 +33,15 @@ namespace dxvk {
 
     HRESULT STDMETHODCALLTYPE UnlockRect() final;
 
-    /**
-     * \brief Allocate or reuse an image of the same size
-     * as this texture for performing blit into system mem.
-     */
-    Com<d3d9::IDirect3DSurface9> GetBlitImage();
+    d3d9::IDirect3DSurface9* GetBlitImage();
+
+    IDirect3DSurface8* GetBlitImageOffscreen();
 
   private:
 
-    Com<d3d9::IDirect3DSurface9> CreateBlitImage();
-
     Com<d3d9::IDirect3DSurface9> m_blitImage;
+
+    Com<IDirect3DSurface8> m_blitImageOffscreen;
 
   };
 
