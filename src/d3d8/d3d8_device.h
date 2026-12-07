@@ -1,16 +1,16 @@
 #pragma once
 
 #include "d3d8_include.h"
-#include "d3d8_multithread.h"
 #include "d3d8_texture.h"
 #include "d3d8_buffer.h"
 #include "d3d8_swapchain.h"
 #include "d3d8_state_block.h"
 #include "d3d8_util.h"
 #include "d3d8_caps.h"
-#include "d3d8_batch.h"
 
 #include "../d3d9/d3d9_bridge.h"
+
+#include "../util/sync/sync_scoped.h"
 
 #include <array>
 #include <vector>
@@ -23,6 +23,9 @@ namespace dxvk {
   class D3D8Interface;
 
   struct D3D8VertexShaderInfo;
+
+  using D3D8Multithread = sync::ScopedDeviceLock;
+  using D3D8DeviceLock = sync::ScopedDeviceGuard;
 
   using D3D8DeviceBase = D3D8WrappedObject<d3d9::IDirect3DDevice9, IDirect3DDevice8>;
   class D3D8Device final : public D3D8DeviceBase {
@@ -38,8 +41,6 @@ namespace dxvk {
             HWND                          hFocusWindow,
             DWORD                         BehaviorFlags,
             D3DPRESENT_PARAMETERS*        pParams);
-
-    ~D3D8Device();
 
     HRESULT STDMETHODCALLTYPE TestCooperativeLevel();
 
@@ -363,20 +364,9 @@ namespace dxvk {
     }
 
     inline bool ShouldRecord() { return m_recorder != nullptr; }
-    inline bool ShouldBatch()  { return m_batcher  != nullptr; }
 
     D3D8DeviceLock LockDevice() {
-      return m_multithread.AcquireLock();
-    }
-
-    /**
-     * Marks any state change in the device, so we can signal
-     * the batcher to emit draw calls. StateChange should be
-     * called immediately before changing any D3D9 state.
-     */
-    inline void StateChange() {
-      if (unlikely(ShouldBatch()))
-        m_batcher->StateChange();
+      return m_multithread.acquire();
     }
 
     inline void ResetState() {
@@ -427,8 +417,9 @@ namespace dxvk {
         m_validTextures.erase(textureIter);
     }
 
-    friend d3d9::IDirect3DPixelShader9* getPixelShaderPtr(D3D8Device* device, DWORD Handle);
-    friend D3D8VertexShaderInfo*        getVertexShaderInfo(D3D8Device* device, DWORD Handle);
+    friend d3d9::IDirect3DPixelShader9* GetPixelShaderPtr(D3D8Device* device, DWORD Handle);
+
+    friend D3D8VertexShaderInfo*        GetVertexShaderInfo(D3D8Device* device, DWORD Handle);
 
   private:
 
@@ -438,7 +429,7 @@ namespace dxvk {
     Com<D3D8Interface>              m_parent;
 
     D3DPRESENT_PARAMETERS           m_presentParams;
-    
+
     // Value of D3DRS_LINEPATTERN
     D3DLINEPATTERN                  m_linePattern = { };
     // Value of D3DRS_ZVISIBLE (although the RS is not supported, its value is stored)
@@ -450,7 +441,6 @@ namespace dxvk {
     DWORD                                     m_recorderToken = 0;
     DWORD                                     m_token    = 0;
     std::unordered_map<DWORD, D3D8StateBlock> m_stateBlocks;
-    D3D8Batcher*                              m_batcher  = nullptr;
 
     struct D3D8VBO {
       Com<D3D8VertexBuffer, false>  buffer = nullptr;
@@ -471,10 +461,12 @@ namespace dxvk {
     Com<D3D8Surface, false>              m_renderTarget;
     Com<D3D8Surface, false>              m_depthStencil;
 
+    // can be a FVF or a programmable VS index (marked by D3DFVF_RESERVED0)
+    DWORD                                         m_currentVertexShader = 0;
     std::vector<D3D8VertexShaderInfo>             m_vertexShaders;
+
+    DWORD                                         m_currentPixelShader  = 0;
     std::vector<Com<d3d9::IDirect3DPixelShader9>> m_pixelShaders;
-    DWORD                                         m_currentVertexShader  = 0; // can be FVF or vs index (marked by D3DFVF_RESERVED0)
-    DWORD                                         m_currentPixelShader   = 0;
 
     D3DDEVTYPE            m_deviceType;
     HWND                  m_window;

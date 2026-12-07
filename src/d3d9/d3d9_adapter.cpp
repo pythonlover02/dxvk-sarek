@@ -365,7 +365,7 @@ namespace dxvk {
 
     auto& options = m_parent->GetOptions();
 
-    const uint32_t maxShaderModel = isD3D8Compatible ? std::min(1u, options.shaderModel) : options.shaderModel;
+    const bool isExtended = m_parent->IsD3DCompatibile(D3DCompatibility::D3D9Ex);
 
     // TODO: Actually care about what the adapter supports here.
     // ^ For Intel and older cards most likely here.
@@ -438,8 +438,12 @@ namespace dxvk {
                                     | D3DPMISCCAPS_SEPARATEALPHABLEND
                                     | D3DPMISCCAPS_MRTINDEPENDENTBITDEPTHS
                                     | D3DPMISCCAPS_MRTPOSTPIXELSHADERBLENDING
-                                    | D3DPMISCCAPS_FOGVERTEXCLAMPED
-                                    | D3DPMISCCAPS_POSTBLENDSRGBCONVERT;
+                                    | D3DPMISCCAPS_FOGVERTEXCLAMPED;
+
+    // Only 9Ex devices advertise D3DPMISCCAPS_POSTBLENDSRGBCONVERT
+    if (isExtended)
+      pCaps->PrimitiveMiscCaps     |= D3DPMISCCAPS_POSTBLENDSRGBCONVERT;
+
     // Raster Caps
     pCaps->RasterCaps               = D3DPRASTERCAPS_DITHER
                                     | D3DPRASTERCAPS_ZTEST
@@ -483,7 +487,7 @@ namespace dxvk {
                                     | D3DPBLENDCAPS_BLENDFACTOR;
 
     // Only 9Ex devices advertise D3DPBLENDCAPS_SRCCOLOR2 and D3DPBLENDCAPS_INVSRCCOLOR2
-    if (m_parent->IsD3DCompatibile(D3DCompatibility::D3D9Ex))
+    if (isExtended)
       pCaps->SrcBlendCaps          |= D3DPBLENDCAPS_SRCCOLOR2
                                     | D3DPBLENDCAPS_INVSRCCOLOR2;
 
@@ -640,6 +644,8 @@ namespace dxvk {
     pCaps->MaxStreams                = MaxStreams;
     // Max Stream Stride
     pCaps->MaxStreamStride           = 508; // bytes
+
+    const uint32_t maxShaderModel = isD3D8Compatible ? std::min(1u, options.shaderModel) : options.shaderModel;
 
     // Late fixed-function capable cards, such as the GeForce 4 MX series,
     // expose support for VS 1.1, while not advertising any PS support
