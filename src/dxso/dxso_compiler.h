@@ -275,6 +275,7 @@ namespace dxvk {
 
     uint32_t                   m_boolSpecConstant;
     uint32_t                   m_depthSpecConstant;
+    uint32_t                   m_drefClampSpecConstant;
 
     ///////////////////////////////////////////////////////
     // Resource slot description for the shader. This will
@@ -681,7 +682,6 @@ namespace dxvk {
     void emitTextureDepth(const DxsoInstructionContext& ctx);
 
     uint32_t emitSample(
-            bool                    projected,
             uint32_t                resultType,
             DxsoSamplerInfo&        samplerInfo,
             DxsoRegisterValue       coordinates,
