@@ -249,13 +249,12 @@ namespace dxvk {
             VkDriverIdKHR       driver) const;
 
     /**
-     * \brief Checks for feature support gaps
+     * \brief Checks for degraded features
      *
-     * Tests whether any feature the renderer relies on for correct
-     * output is missing. When this is true, rendering may be visibly
-     * wrong through no fault of the client API code.
+     * Tests whether any feature without an exact
+     * fallback is missing from the enabled features.
      * \param [in] features Enabled device features
-     * \returns \c true if any such feature is unsupported
+     * \returns \c true if any such feature is missing
      */
     static bool hasDegradedFeatures(
       const DxvkDeviceFeatures& features);
