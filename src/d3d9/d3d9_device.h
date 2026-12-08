@@ -1182,7 +1182,7 @@ namespace dxvk {
 
     void UpdateFetch4SpecConstant(uint32_t value);
 
-    void UpdateSamplerDepthModeSpecConstant(uint32_t value);
+    void UpdateSamplerDepthModeSpecConstant(uint32_t depthMask, uint32_t drefMask);
 
     void TrackBufferMappingBufferSequenceNumber(
       D3D9CommonBuffer* pResource);
@@ -1270,6 +1270,7 @@ namespace dxvk {
     uint32_t                        m_instancedData = 0;
 
     uint32_t                        m_depthTextures = 0;
+    uint32_t                        m_drefClamp = 0;
     uint32_t                        m_textureTypes = 0;
     uint32_t                        m_projectionBitfield  = 0;
 
@@ -1294,6 +1295,7 @@ namespace dxvk {
     uint32_t                        m_lastBoolSpecConstantVertex = 0;
     uint32_t                        m_lastBoolSpecConstantPixel  = 0;
     uint32_t                        m_lastSamplerDepthMode = 0;
+    uint32_t                        m_lastDrefClamp = 0;
     uint32_t                        m_lastProjectionBitfield = 0;
     uint32_t                        m_lastSamplerTypes = 0;
     uint32_t                        m_lastPointMode = 0;

@@ -4169,6 +4169,10 @@ namespace dxvk {
         m_dirtySamplerStates |= 1u << StateSampler;
       }
 
+      // Update dref clamp mask
+      m_drefClamp &= ~(1u << StateSampler);
+      m_drefClamp |= uint32_t(newTexture->IsUpgradedToD32f()) << StateSampler;
+
       if (unlikely(m_fetch4Enabled & (1u << StateSampler))) {
         const bool samplerFetch4 = (m_fetch4 & (1u << StateSampler)) != 0;
         const bool pointFilter = m_state.samplerStates[StateSampler][D3DSAMP_MAGFILTER] == D3DTEXF_POINT
@@ -6673,8 +6677,9 @@ namespace dxvk {
     }
 
     const uint32_t depthTextureMask = m_depthTextures & usedTextureMask;
-    if (depthTextureMask != m_lastSamplerDepthMode)
-      UpdateSamplerDepthModeSpecConstant(depthTextureMask);
+    const uint32_t drefClampMask = m_drefClamp & depthTextureMask;
+    if (depthTextureMask != m_lastSamplerDepthMode || drefClampMask != m_lastDrefClamp)
+      UpdateSamplerDepthModeSpecConstant(depthTextureMask, drefClampMask);
 
     if (m_flags.test(D3D9DeviceFlag::DirtySharedPixelShaderData)) {
       m_flags.clr(D3D9DeviceFlag::DirtySharedPixelShaderData);
@@ -7402,12 +7407,17 @@ namespace dxvk {
   }
 
 
-  void D3D9DeviceEx::UpdateSamplerDepthModeSpecConstant(uint32_t value) {
-    EmitCs([cBitfield = value](DxvkContext* ctx) {
-      ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, D3D9SpecConstantId::SamplerDepthMode, cBitfield);
+  void D3D9DeviceEx::UpdateSamplerDepthModeSpecConstant(uint32_t depthMask, uint32_t drefMask) {
+    EmitCs([
+      cDepthMask = depthMask,
+      cDrefMask  = drefMask
+    ] (DxvkContext* ctx) {
+      ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, D3D9SpecConstantId::SamplerDepthMode, cDepthMask);
+      ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, D3D9SpecConstantId::DrefClamp,        cDrefMask);
     });
 
-    m_lastSamplerDepthMode = value;
+    m_lastSamplerDepthMode = depthMask;
+    m_lastDrefClamp        = drefMask;
   }
 
 
@@ -7781,7 +7791,7 @@ namespace dxvk {
     UpdateSamplerSpecConsant(0u);
     UpdateBoolSpecConstantVertex(0u);
     UpdateBoolSpecConstantPixel(0u);
-    UpdateSamplerDepthModeSpecConstant(0u);
+    UpdateSamplerDepthModeSpecConstant(0u, 0u);
 
     // In D3D8, this represents the value of D3DRS_PATCHSEGMENTS.
     // It defaults to 1.0f and is reset as any other render state.
