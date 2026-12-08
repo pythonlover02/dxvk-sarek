@@ -1616,6 +1616,9 @@ namespace dxvk {
 
     uint32_t texture = m_module.constvec4f32(0.0f, 0.0f, 0.0f, 1.0f);
 
+    // Declared by the first Dref stage so every stage shares one spec constant.
+    uint32_t drefClampSpec = 0;
+
     for (uint32_t i = 0; i < caps::TextureStageCount; i++) {
       const auto& stage = m_fsKey.Stages[i].Contents;
 
@@ -1720,6 +1723,20 @@ namespace dxvk {
               uint32_t maxDref = m_module.constf32(1.0f / (float(1 << m_options.drefScaling) - 1.0f));
               reference        = m_module.opFMul(m_floatType, reference, maxDref);
             }
+
+            // Clamp Dref to [0..1] for D32F emulating UNORM textures, as the
+            // shader path does. Stage i samples from pixel shader sampler i.
+            if (!drefClampSpec) {
+              drefClampSpec = m_module.specConst32(m_uint32Type, 0);
+              m_module.decorateSpecId(drefClampSpec, getSpecId(D3D9SpecConstantId::DrefClamp));
+              m_module.setDebugName(drefClampSpec, "drefClampSamplers");
+            }
+
+            uint32_t clampDref = m_module.opBitFieldUExtract(
+              m_uint32Type, drefClampSpec, m_module.consti32(i), m_module.consti32(1));
+            clampDref = m_module.opINotEqual(m_module.defBoolType(), clampDref, m_module.constu32(0));
+            uint32_t clampedDref = m_module.opFClamp(m_floatType, reference, m_module.constf32(0.0f), m_module.constf32(1.0f));
+            reference = m_module.opSelect(m_floatType, clampDref, clampedDref, reference);
 
             texture = m_module.opImageSampleDrefImplicitLod(m_floatType, imageVarId, texcoord, reference, imageOperands);
             texture = ScalarReplicate(texture);
