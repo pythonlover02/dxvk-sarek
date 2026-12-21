@@ -1,6 +1,40 @@
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+
 #include "dxvk_options.h"
+#include "dxvk_sampler.h"
+
+#include "../util/log/log.h"
 
 namespace dxvk {
+
+  namespace {
+
+    std::optional<float> getFloatOption(const Config& config, const char* option) {
+      float value = config.getOption<float>(option, NAN);
+
+      return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+    }
+
+
+    template<typename T>
+    std::optional<T> getFilterOption(const Config& config, const char* option, T nearest, T linear) {
+      std::string value = Config::toLower(config.getOption<std::string>(option, ""));
+
+      if (value == "nearest")
+        return nearest;
+      if (value == "linear")
+        return linear;
+
+      if (!value.empty())
+        Logger::warn(str::format("Unknown value for ", option, ": ", value));
+
+      return std::nullopt;
+    }
+
+  }
+
 
   DxvkOptions::DxvkOptions(const Config& config) {
     enableDebugUtils      = config.getOption<bool>    ("dxvk.enableDebugUtils",       false);
@@ -27,6 +61,68 @@ namespace dxvk {
       config.getOption<std::string>("dxvk.frameLimitMethod", ""),
       config.getOption<std::string>("dxvk.frameCadence",     ""),
       config.getOption<std::string>("dxvk.frameLimitWait",   ""));
+
+    magFilter   = getFilterOption(config, "dxvk.magFilter",  VK_FILTER_NEAREST, VK_FILTER_LINEAR);
+    minFilter   = getFilterOption(config, "dxvk.minFilter",  VK_FILTER_NEAREST, VK_FILTER_LINEAR);
+    mipmapMode  = getFilterOption(config, "dxvk.mipmapMode", VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_MIPMAP_MODE_LINEAR);
+    anisotropy  = getFloatOption(config, "dxvk.anisotropy");
+    lodBias     = getFloatOption(config, "dxvk.lodBias");
+    minLod      = getFloatOption(config, "dxvk.minLod");
+    maxLod      = getFloatOption(config, "dxvk.maxLod");
+    clampNegativeLodBias = config.getOption<bool>("dxvk.clampNegativeLodBias", false);
+  }
+
+
+  void DxvkOptions::overrideSampler(
+          DxvkSamplerCreateInfo&  info,
+    const VkPhysicalDeviceLimits& limits,
+          bool                    anisotropySupported) const {
+    // Pixel coordinate samplers cannot filter or use mips freely
+    bool restricted = info.usePixelCoord;
+
+    // Forcing linear only upgrades samplers that already filter somewhere,
+    // so point sampled lookup tables and pixel art stay sharp
+    bool linear = info.magFilter == VK_FILTER_LINEAR
+               || info.minFilter == VK_FILTER_LINEAR
+               || info.mipmapMode == VK_SAMPLER_MIPMAP_MODE_LINEAR;
+
+    if (!restricted) {
+      if (magFilter && (*magFilter != VK_FILTER_LINEAR || linear))
+        info.magFilter = *magFilter;
+
+      if (minFilter && (*minFilter != VK_FILTER_LINEAR || linear))
+        info.minFilter = *minFilter;
+
+      if (mipmapMode && (*mipmapMode != VK_SAMPLER_MIPMAP_MODE_LINEAR || linear))
+        info.mipmapMode = *mipmapMode;
+
+      if (anisotropy && anisotropySupported) {
+        float level = std::min(*anisotropy, limits.maxSamplerAnisotropy);
+
+        info.useAnisotropy = level > 1.0f;
+        info.maxAnisotropy = std::max(level, 1.0f);
+      } else if (anisotropy) {
+        static std::atomic<bool> s_warned = { false };
+
+        if (!s_warned.exchange(true))
+          Logger::warn("Anisotropic filtering is not supported, ignoring dxvk.anisotropy");
+      }
+
+      // A floor above the ceiling would be an empty range, keep the game values then
+      float ceiling = maxLod.value_or(info.mipmapLodMax);
+
+      if (minLod && *minLod <= ceiling)
+        info.mipmapLodMin = *minLod;
+
+      if (maxLod && *maxLod >= info.mipmapLodMin)
+        info.mipmapLodMax = *maxLod;
+    }
+
+    if (clampNegativeLodBias)
+      info.mipmapLodBias = std::max(info.mipmapLodBias, 0.0f);
+
+    if (lodBias)
+      info.mipmapLodBias = std::clamp(*lodBias, -limits.maxSamplerLodBias, limits.maxSamplerLodBias);
   }
 
 }

@@ -1,11 +1,15 @@
 #pragma once
 
+#include <optional>
+
 #include "../util/config/config.h"
 #include "../util/util_fps_limiter.h"
 
 #include "../vulkan/vulkan_loader.h"
 
 namespace dxvk {
+
+  struct DxvkSamplerCreateInfo;
 
   struct DxvkOptions {
     DxvkOptions() { }
@@ -77,6 +81,31 @@ namespace dxvk {
 
     /// Frame limiter method, cadence and wait
     FpsLimitOptions frameLimit;
+
+    /// Sampler overrides, unset keeps what the game asks for
+    std::optional<VkFilter>             magFilter;
+    std::optional<VkFilter>             minFilter;
+    std::optional<VkSamplerMipmapMode>  mipmapMode;
+    std::optional<float>                anisotropy;
+    std::optional<float>                lodBias;
+    std::optional<float>                minLod;
+    std::optional<float>                maxLod;
+
+    /// Treat negative LOD bias from the game as zero
+    bool clampNegativeLodBias = false;
+
+    /**
+     * \brief Applies the sampler overrides
+     *
+     * Only for samplers the game creates, internal ones are left alone.
+     * \param [in,out] info Sampler properties
+     * \param [in] limits Device limits
+     * \param [in] anisotropySupported Whether the device can filter anisotropically
+     */
+    void overrideSampler(
+            DxvkSamplerCreateInfo&  info,
+      const VkPhysicalDeviceLimits& limits,
+            bool                    anisotropySupported) const;
   };
 
 }
