@@ -6,6 +6,7 @@
 #include "../util/util_shared_res.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace dxvk {
 
@@ -198,8 +199,38 @@ namespace dxvk {
     if (m_buffers[Subresource] != nullptr)
       return false;
 
+    const uint32_t count = CountSubresources();
+    const bool shared = UsesSharedBuffer();
+
+    if (shared) {
+      for (uint32_t i = 0; i < count; i++) {
+        if (m_buffers[i] != nullptr) {
+          m_buffers[Subresource] = m_buffers[i];
+          m_mappedSlices[Subresource] = m_buffers[i]->getSliceHandle(
+            m_bufferOffsets[Subresource], GetMipSize(Subresource));
+          return false;
+        }
+      }
+    }
+
     DxvkBufferCreateInfo info;
     info.size   = GetMipSize(Subresource);
+
+    if (shared) {
+      // Align faces to 16 bytes, the levels of one face stay contiguous
+      VkDeviceSize totalSize = 0;
+
+      for (uint32_t i = 0; i < count; i++) {
+        if (i % m_desc.MipLevels == 0)
+          totalSize = align(totalSize, 16);
+
+        m_bufferOffsets[i] = totalSize;
+        totalSize += GetMipSize(i);
+      }
+
+      info.size = totalSize;
+    }
+
     info.usage  = VK_BUFFER_USAGE_TRANSFER_SRC_BIT
                 | VK_BUFFER_USAGE_TRANSFER_DST_BIT
                 | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -216,10 +247,71 @@ namespace dxvk {
                                   | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
                                   | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
-    m_buffers[Subresource] = m_device->GetDXVKDevice()->createBuffer(info, memType);
-    m_mappedSlices[Subresource] = m_buffers[Subresource]->getSliceHandle();
+    Rc<DxvkBuffer> buffer = m_device->GetDXVKDevice()->createBuffer(info, memType);
+
+    if (!shared) {
+      m_buffers[Subresource] = std::move(buffer);
+      m_mappedSlices[Subresource] = m_buffers[Subresource]->getSliceHandle();
+      return true;
+    }
+
+    // Every level gets the buffer at once, so data written past the
+    // locked level is uploaded too. Levels never locked read as zero.
+    DxvkBufferSliceHandle handle = buffer->getSliceHandle();
+    std::memset(handle.mapPtr, 0, handle.length);
+
+    for (uint32_t i = 0; i < count; i++) {
+      m_buffers[i] = buffer;
+      m_mappedSlices[i] = buffer->getSliceHandle(
+        m_bufferOffsets[i], GetMipSize(i));
+    }
 
     return true;
+  }
+
+
+  uint32_t D3D9CommonTexture::GetImportedPointerPitch() const {
+    const DxvkFormatInfo* formatInfo = m_mapping.FormatColor != VK_FORMAT_UNDEFINED
+      ? imageFormatInfo(m_mapping.FormatColor)
+      : m_device->UnsupportedFormatInfo(m_desc.Format);
+
+    VkExtent3D blockCount = util::computeBlockCount(GetExtent(), formatInfo->blockSize);
+    return formatInfo->elementSize * blockCount.width;
+  }
+
+
+  static void CopyRows(
+          uint8_t*                  pDst,
+          uint32_t                  DstPitch,
+    const uint8_t*                  pSrc,
+          uint32_t                  SrcPitch,
+          uint32_t                  RowSize,
+          uint32_t                  Rows) {
+    for (uint32_t i = 0; i < Rows; i++)
+      std::memcpy(pDst + i * DstPitch, pSrc + i * SrcPitch, RowSize);
+  }
+
+
+  void D3D9CommonTexture::CopyImportedPointerToBuffer(void* pBuffer) const {
+    uint32_t pitch = GetImportedPointerPitch();
+    uint32_t bufferPitch = align(pitch, 4);
+    uint32_t rows = uint32_t(GetMipSize(0) / bufferPitch);
+
+    CopyRows(reinterpret_cast<uint8_t*>(pBuffer), bufferPitch,
+      reinterpret_cast<const uint8_t*>(m_importedPointer), pitch, pitch, rows);
+  }
+
+
+  void D3D9CommonTexture::CopyBufferToImportedPointer() {
+    if (likely(m_importedPointer == nullptr || GetBuffer(0) == nullptr))
+      return;
+
+    uint32_t pitch = GetImportedPointerPitch();
+    uint32_t bufferPitch = align(pitch, 4);
+    uint32_t rows = uint32_t(GetMipSize(0) / bufferPitch);
+
+    CopyRows(reinterpret_cast<uint8_t*>(m_importedPointer), pitch,
+      reinterpret_cast<const uint8_t*>(GetMappedSlice(0).mapPtr), bufferPitch, pitch, rows);
   }
 
 

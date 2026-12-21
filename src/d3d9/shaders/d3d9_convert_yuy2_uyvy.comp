@@ -3,7 +3,9 @@
 
 #include "d3d9_convert_common.h"
 
-layout(constant_id = 0) const bool s_is_uyvy = false;
+// Pipeline spec constant 0, set through DxvkContext::setSpecConstant.
+// getSpecId(0) is 1225, the same ID dxvk_present_frag_ms.frag uses.
+layout(constant_id = 1225) const bool s_is_uyvy = false;
 
 layout(
   local_size_x = 8,

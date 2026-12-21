@@ -552,6 +552,7 @@ namespace dxvk {
 
       const Com<D3D9Texture2D> texture = new D3D9Texture2D(this, &desc, pSharedHandle);
 
+      texture->GetCommonTexture()->SetImportedPointer(initialData);
       m_initializer->InitTexture(texture->GetCommonTexture(), initialData);
       *ppTexture = texture.ref();
 
@@ -864,6 +865,18 @@ namespace dxvk {
                     0u };
     }
 
+    // The copied area must fit the destination, and block formats
+    // need whole blocks unless the area ends at the edge of the level
+    VkExtent3D dstLevelExtent = dstTextureInfo->GetExtentMip(dst->GetSubresource());
+
+    if (uint32_t(dstOffset.x) + extent.width  > dstLevelExtent.width
+     || uint32_t(dstOffset.y) + extent.height > dstLevelExtent.height)
+      return D3DERR_INVALIDCALL;
+
+    if ((extent.width  % formatInfo->blockSize.width  && uint32_t(dstOffset.x) + extent.width  != dstLevelExtent.width)
+     || (extent.height % formatInfo->blockSize.height && uint32_t(dstOffset.y) + extent.height != dstLevelExtent.height))
+      return D3DERR_INVALIDCALL;
+
     UpdateTextureFromBuffer(dstTextureInfo, srcTextureInfo, dst->GetSubresource(), src->GetSubresource(), srcOffset, extent, dstOffset);
 
     dstTextureInfo->SetNeedsReadback(dst->GetSubresource(), true);
@@ -1016,18 +1029,20 @@ namespace dxvk {
 
     EmitCs([
       cBuffer       = dstBuffer,
+      cOffset       = dstTexInfo->GetBufferOffset(dst->GetSubresource()),
       cImage        = srcImage,
       cSubresources = srcSubresourceLayers,
       cLevelExtent  = srcExtent,
       cDstExtent    = dstExtent
     ] (DxvkContext* ctx) {
-      ctx->copyImageToBuffer(cBuffer, 0, 4, 0,
+      ctx->copyImageToBuffer(cBuffer, cOffset, 4, 0,
         cImage, cSubresources, VkOffset3D { 0, 0, 0 },
         cLevelExtent);
     });
 
     dstTexInfo->SetNeedsReadback(dst->GetSubresource(), true);
     TrackTextureMappingBufferSequenceNumber(dstTexInfo, dst->GetSubresource());
+    ReadbackImportedPointer(dstTexInfo, dst->GetSubresource());
 
     return D3D_OK;
   }
@@ -1267,8 +1282,17 @@ namespace dxvk {
       return D3DERR_INVALIDCALL;
 
     D3D9CommonTexture* dstTextureInfo = dst->GetCommonTexture();
+    const D3D9_COMMON_TEXTURE_DESC* desc = dstTextureInfo->Desc();
 
-    if (unlikely(dstTextureInfo->Desc()->Pool != D3DPOOL_DEFAULT))
+    if (unlikely(desc->Pool != D3DPOOL_DEFAULT))
+      return D3DERR_INVALIDCALL;
+
+    // Only render targets, render target textures and offscreen
+    // plain surfaces, see the docs of IDirect3DDevice9::ColorFill
+    if (unlikely(IsDepthStencilFormat(desc->Format)))
+      return D3DERR_INVALIDCALL;
+
+    if (unlikely(dstTextureInfo->GetType() != D3DRTYPE_SURFACE && !(desc->Usage & D3DUSAGE_RENDERTARGET)))
       return D3DERR_INVALIDCALL;
 
     VkExtent3D mipExtent = dstTextureInfo->GetExtentMip(dst->GetSubresource());
@@ -1278,6 +1302,20 @@ namespace dxvk {
 
     bool isFullExtent = true;
     if (pRect != nullptr) {
+      // Block formats only take rects on block boundaries, or ending
+      // at the surface edge
+      const DxvkFormatInfo* formatInfo = imageFormatInfo(dstTextureInfo->GetFormatMapping().FormatColor);
+
+      if (formatInfo && (formatInfo->blockSize.width > 1 || formatInfo->blockSize.height > 1)) {
+        LONG bw = LONG(formatInfo->blockSize.width);
+        LONG bh = LONG(formatInfo->blockSize.height);
+
+        if ((pRect->left % bw) || (pRect->top % bh)
+         || ((pRect->right  % bw) && pRect->right  != LONG(mipExtent.width))
+         || ((pRect->bottom % bh) && pRect->bottom != LONG(mipExtent.height)))
+          return D3DERR_INVALIDCALL;
+      }
+
       ConvertRect(*pRect, offset, extent);
 
       isFullExtent = offset == VkOffset3D{ 0u, 0u, 0u }
@@ -3908,6 +3946,15 @@ namespace dxvk {
       && pSharedHandle == nullptr))
       return D3DERR_INVALIDCALL;
 
+    // In system memory the shared handle points to memory of the
+    // application that the surface lives in
+    void* importedPointer = nullptr;
+
+    if (unlikely(pSharedHandle != nullptr && Pool == D3DPOOL_SYSTEMMEM)) {
+      importedPointer = *(reinterpret_cast<void**>(pSharedHandle));
+      pSharedHandle = nullptr;
+    }
+
     if (unlikely(pSharedHandle != nullptr && Pool != D3DPOOL_DEFAULT))
         return D3DERR_INVALIDCALL;
 
@@ -3932,7 +3979,8 @@ namespace dxvk {
 
     try {
       const Com<D3D9Surface> surface = new D3D9Surface(this, &desc, nullptr, pSharedHandle);
-      m_initializer->InitTexture(surface->GetCommonTexture());
+      surface->GetCommonTexture()->SetImportedPointer(importedPointer);
+      m_initializer->InitTexture(surface->GetCommonTexture(), importedPointer);
       *ppSurface = surface.ref();
       return D3D_OK;
     }
@@ -4567,8 +4615,15 @@ namespace dxvk {
     const DxvkFormatInfo* formatInfo = formatMapping.IsValid()
       ? imageFormatInfo(formatMapping.FormatColor) : UnsupportedFormatInfo(pResource->Desc()->Format);
 
+    // Formats like D24X8 live in images with a stencil aspect they do
+    // not use, their data holds the depth aspect alone
+    VkImageAspectFlags aspectMask = formatInfo->aspectMask;
+
+    if (formatMapping.IsValid() && formatMapping.Aspect)
+      aspectMask &= formatMapping.Aspect;
+
     auto subresource = pResource->GetSubresourceFromIndex(
-        formatInfo->aspectMask, Subresource);
+        aspectMask, Subresource);
 
     VkExtent3D levelExtent = pResource->GetExtentMip(MipLevel);
     VkExtent3D blockCount  = util::computeBlockCount(levelExtent, formatInfo->blockSize);
@@ -4691,20 +4746,21 @@ namespace dxvk {
 
           EmitCs([
             cImageBuffer  = mappedBuffer,
+            cBufferOffset = pResource->GetBufferOffset(Subresource),
             cImage        = std::move(mappedImage),
             cSubresources = subresourceLayers,
             cLevelExtent  = levelExtent,
             cPackedFormat = packedFormat
           ] (DxvkContext* ctx) {
             if (cSubresources.aspectMask != (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-              ctx->copyImageToBuffer(cImageBuffer, 0, 4, 0,
+              ctx->copyImageToBuffer(cImageBuffer, cBufferOffset, 4, 0,
                 cImage, cSubresources, VkOffset3D { 0, 0, 0 },
                 cLevelExtent);
             } else {
               // Copying DS to a packed buffer is only supported for D24S8 and D32S8
               // right now so the 4 byte row alignment is guaranteed by the format size
               ctx->copyDepthStencilImageToPackedBuffer(
-                cImageBuffer, 0,
+                cImageBuffer, cBufferOffset,
                 VkOffset2D { 0, 0 },
                 VkExtent2D { cLevelExtent.width, cLevelExtent.height },
                 cImage, cSubresources,
@@ -4771,13 +4827,29 @@ namespace dxvk {
       }
     }
 
-    const uint32_t offset = CalcImageLockOffset(
+    uint32_t offset = CalcImageLockOffset(
       pLockedBox->SlicePitch,
       pLockedBox->RowPitch,
       (!atiHack) ? formatInfo : nullptr,
       pBox);
 
     uint8_t* data = reinterpret_cast<uint8_t*>(physSlice.mapPtr);
+
+    if (unlikely(pResource->GetImportedPointer() != nullptr)) {
+      if (needsReadback)
+        pResource->CopyBufferToImportedPointer();
+
+      pLockedBox->RowPitch   = pResource->GetImportedPointerPitch();
+      pLockedBox->SlicePitch = pLockedBox->RowPitch * blockCount.height;
+
+      offset = CalcImageLockOffset(
+        pLockedBox->SlicePitch,
+        pLockedBox->RowPitch,
+        formatInfo, pBox);
+
+      data = reinterpret_cast<uint8_t*>(pResource->GetImportedPointer());
+    }
+
     data += offset;
     pLockedBox->pBits = data;
     return D3D_OK;
@@ -4797,6 +4869,10 @@ namespace dxvk {
       return D3D_OK;
 
     pResource->SetLocked(Subresource, false);
+
+    if (unlikely(pResource->GetImportedPointer() != nullptr)
+     && !pResource->GetReadOnlyLocked(Subresource))
+      UploadImportedPointer(pResource);
 
     // Flush image contents from staging if we aren't read only
     // and we aren't deferring for managed.
@@ -4831,6 +4907,11 @@ namespace dxvk {
         UINT                    Subresource) {
 
     const Rc<DxvkImage> image = pResource->GetImage();
+
+    // System memory textures have no image to upload to
+    if (unlikely(image == nullptr))
+      return D3D_OK;
+
     auto formatInfo  = imageFormatInfo(image->info().format);
     auto subresource = pResource->GetSubresourceFromIndex(
       formatInfo->aspectMask, Subresource);
@@ -4850,6 +4931,42 @@ namespace dxvk {
     return D3D_OK;
   }
 
+  void D3D9DeviceEx::UploadImportedPointer(
+          D3D9CommonTexture*      pResource) {
+    void* importedPointer = pResource->GetImportedPointer();
+
+    if (likely(importedPointer == nullptr))
+      return;
+
+    pResource->CreateBufferSubresource(0);
+
+    DxvkBufferSliceHandle slice = pResource->DiscardMapSlice(0);
+
+    EmitCs([
+      cBuffer = pResource->GetBuffer(0),
+      cSlice  = slice
+    ] (DxvkContext* ctx) {
+      ctx->invalidateBuffer(cBuffer, cSlice);
+    });
+
+    pResource->CopyImportedPointerToBuffer(slice.mapPtr);
+  }
+
+
+  void D3D9DeviceEx::ReadbackImportedPointer(
+          D3D9CommonTexture*      pResource,
+          UINT                    Subresource) {
+    if (likely(pResource->GetImportedPointer() == nullptr))
+      return;
+
+    WaitForResource(pResource->GetBuffer(Subresource),
+      pResource->GetMappingBufferSequenceNumber(Subresource), 0);
+
+    pResource->CopyBufferToImportedPointer();
+    pResource->SetNeedsReadback(Subresource, false);
+  }
+
+
   void D3D9DeviceEx::UpdateTextureFromBuffer(
     D3D9CommonTexture* pDestTexture,
     D3D9CommonTexture* pSrcTexture,
@@ -4861,16 +4978,26 @@ namespace dxvk {
   ) {
     const Rc<DxvkImage> image = pDestTexture->GetImage();
 
+    // Application memory can change without a lock
+    if (unlikely(pSrcTexture->GetImportedPointer() != nullptr)
+     && !pSrcTexture->GetLocked(SrcSubresource))
+      UploadImportedPointer(pSrcTexture);
+
     // Now that data has been written into the buffer,
     // we need to copy its contents into the image
     const DxvkBufferSliceHandle srcSlice = pSrcTexture->GetMappedSlice(SrcSubresource);
 
     auto formatInfo  = imageFormatInfo(image->info().format);
+    VkImageAspectFlags aspectMask = formatInfo->aspectMask;
+
+    if (pDestTexture->GetFormatMapping().Aspect)
+      aspectMask &= pDestTexture->GetFormatMapping().Aspect;
+
     auto srcSubresource = pSrcTexture->GetSubresourceFromIndex(
-      formatInfo->aspectMask, SrcSubresource);
+      aspectMask, SrcSubresource);
 
     auto dstSubresource = pDestTexture->GetSubresourceFromIndex(
-      formatInfo->aspectMask, DestSubresource);
+      aspectMask, DestSubresource);
     VkImageSubresourceLayers dstLayers = { dstSubresource.aspectMask, dstSubresource.mipLevel, dstSubresource.arrayLayer, 1 };
 
     VkExtent3D dstTexLevelExtent = image->mipLevelExtent(dstSubresource.mipLevel);
@@ -4918,7 +5045,8 @@ namespace dxvk {
           slice.mapPtr, srcData, extentBlockCount, formatInfo->elementSize,
           pitch, pitch * srcTexLevelExtentBlockCount.height);
       } else {
-        copySrcSlice = DxvkBufferSlice(pSrcTexture->GetBuffer(SrcSubresource), copySrcOffset, srcSlice.length);
+        copySrcSlice = DxvkBufferSlice(pSrcTexture->GetBuffer(SrcSubresource),
+          pSrcTexture->GetBufferOffset(SrcSubresource) + copySrcOffset, srcSlice.length - copySrcOffset);
         // row/slice alignment can act as the pitch parameter
         rowAlignment = pitch;
         sliceAlignment = srcTexLevelExtentBlockCount.height * pitch;
@@ -4964,16 +5092,12 @@ namespace dxvk {
       // TODO: PLEASE CLEAN ME
       srcTexLevelExtentBlockCount.height *= std::min(convertFormat.PlaneCount, 2u);
 
-      if (unlikely(SrcOffset.x != 0 || SrcOffset.y != 0 || SrcOffset.z != 0
-        || DestOffset.x != 0 || DestOffset.y != 0 || DestOffset.z != 0
-        || SrcExtent != srcTexLevelExtent)) {
-        Logger::warn("Offset and rect not supported with the texture converter.");
-      }
-
-      if (unlikely(srcTexLevelExtent != dstTexLevelExtent)) {
-        Logger::err("Different extents are not supported with the texture converter.");
-        return;
-      }
+      // The converter writes whole levels, so partial updates convert
+      // the source level on its own first and copy the region over
+      bool fullLevel = SrcOffset == VkOffset3D { 0, 0, 0 }
+                    && DestOffset == VkOffset3D { 0, 0, 0 }
+                    && SrcExtent == srcTexLevelExtent
+                    && srcTexLevelExtent == dstTexLevelExtent;
 
       // the converter can not handle the 4 aligned pitch so we always repack into a staging buffer
       D3D9BufferSlice slice = AllocTempBuffer<false>(srcSlice.length);
@@ -4986,10 +5110,21 @@ namespace dxvk {
       Flush();
       SynchronizeCsThread(DxvkCsThread::SynchronizeAll);
 
-      m_converter->ConvertFormat(
-        convertFormat,
-        image, dstLayers,
-        slice.slice);
+      if (likely(fullLevel)) {
+        m_converter->ConvertFormat(
+          convertFormat,
+          image, dstLayers,
+          slice.slice);
+      } else {
+        VkExtent3D extent = util::snapExtent3D(DestOffset, SrcExtent, dstTexLevelExtent);
+        extent = util::snapExtent3D(SrcOffset, extent, srcTexLevelExtent);
+
+        m_converter->ConvertFormatRegion(
+          convertFormat,
+          image, dstLayers, DestOffset,
+          slice.slice, srcTexLevelExtent, SrcOffset,
+          extent);
+      }
     }
   }
 

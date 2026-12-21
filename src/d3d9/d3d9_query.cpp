@@ -210,6 +210,9 @@ namespace dxvk {
       if (pData == nullptr)
         return D3D_OK;
 
+      // Applications may ask for more than the query type holds,
+      // the rest reads as zero
+      m_dataCache = D3D9_QUERY_DATA();
 
       switch (m_queryType) {
         case D3DQUERYTYPE_VCACHE:

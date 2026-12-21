@@ -545,6 +545,8 @@ namespace dxvk {
     static const DxvkFormatInfo a2w10v10u10 = { 4, VK_IMAGE_ASPECT_COLOR_BIT };
     static const DxvkFormatInfo cxv8u8      = { 2, VK_IMAGE_ASPECT_COLOR_BIT };
     static const DxvkFormatInfo unknown     = {};
+    // Has no memory on Windows either, but locking it gives a pitch
+    static const DxvkFormatInfo nullFormat  = { 4, VK_IMAGE_ASPECT_COLOR_BIT };
 
     switch (Format) {
       case D3D9Format::R8G8B8:
@@ -575,6 +577,9 @@ namespace dxvk {
 
       case D3D9Format::CxV8U8:
         return &cxv8u8;
+
+      case D3D9Format::NULL_FORMAT:
+        return &nullFormat;
 
       // A1 -> Doesn't map nicely here cause it's not byte aligned.
       // Gonna just pretend that doesn't exist until something

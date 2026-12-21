@@ -21,6 +21,22 @@ namespace dxvk {
             VkImageSubresourceLayers      dstSubresource,
       const DxvkBufferSlice&              srcSlice);
 
+    /**
+     * \brief Converts a region of a level
+     *
+     * Converts the whole source level into a scratch
+     * image, then copies the region into the target.
+     */
+    void ConvertFormatRegion(
+            D3D9_CONVERSION_FORMAT_INFO   conversionFormat,
+      const Rc<DxvkImage>&                dstImage,
+            VkImageSubresourceLayers      dstSubresource,
+            VkOffset3D                    dstOffset,
+      const DxvkBufferSlice&              srcSlice,
+            VkExtent3D                    srcExtent,
+            VkOffset3D                    srcOffset,
+            VkExtent3D                    extent);
+
   private:
 
     void ConvertGenericFormat(

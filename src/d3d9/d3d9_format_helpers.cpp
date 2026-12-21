@@ -68,6 +68,50 @@ namespace dxvk {
   }
 
 
+  void D3D9FormatHelper::ConvertFormatRegion(
+          D3D9_CONVERSION_FORMAT_INFO   conversionFormat,
+    const Rc<DxvkImage>&                dstImage,
+          VkImageSubresourceLayers      dstSubresource,
+          VkOffset3D                    dstOffset,
+    const DxvkBufferSlice&              srcSlice,
+          VkExtent3D                    srcExtent,
+          VkOffset3D                    srcOffset,
+          VkExtent3D                    extent) {
+    DxvkImageCreateInfo info = dstImage->info();
+    info.type        = VK_IMAGE_TYPE_2D;
+    info.flags       = 0;
+    info.sampleCount = VK_SAMPLE_COUNT_1_BIT;
+    info.extent      = VkExtent3D { srcExtent.width, srcExtent.height, 1u };
+    info.numLayers   = 1;
+    info.mipLevels   = 1;
+    info.usage       = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    info.stages      = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    info.access      = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+    info.tiling      = VK_IMAGE_TILING_OPTIMAL;
+    info.layout      = VK_IMAGE_LAYOUT_GENERAL;
+    info.viewFormatCount = 0;
+    info.viewFormats = nullptr;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    info.shared      = VK_FALSE;
+    info.sharing     = DxvkSharedHandleInfo();
+
+    Rc<DxvkImage> scratch = m_device->createImage(info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    VkImageSubresourceRange scratchRange = { dstSubresource.aspectMask, 0, 1, 0, 1 };
+    m_context->initImage(scratch, scratchRange, VK_IMAGE_LAYOUT_UNDEFINED);
+
+    VkImageSubresourceLayers scratchLayers = { dstSubresource.aspectMask, 0, 0, 1 };
+    ConvertFormat(conversionFormat, scratch, scratchLayers, srcSlice);
+
+    m_context->copyImage(
+      dstImage, dstSubresource, dstOffset,
+      scratch, scratchLayers, srcOffset,
+      extent);
+
+    m_transferCommands += 1;
+  }
+
+
   void D3D9FormatHelper::ConvertGenericFormat(
           D3D9_CONVERSION_FORMAT_INFO   videoFormat,
     const Rc<DxvkImage>&                dstImage,

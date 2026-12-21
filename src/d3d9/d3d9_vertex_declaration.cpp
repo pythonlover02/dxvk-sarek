@@ -369,7 +369,9 @@ namespace dxvk {
       else if (element.Usage == D3DDECLUSAGE_BLENDINDICES)
         m_flags.set(D3D9VertexDeclFlag::HasBlendIndices);
 
-      if (element.Usage == D3DDECLUSAGE_TEXCOORD)
+      // The mask has room for the eight fixed function texcoords, a
+      // larger shift would be undefined
+      if (element.Usage == D3DDECLUSAGE_TEXCOORD && element.UsageIndex < 8)
         m_texcoordMask |= GetDecltypeCount(D3DDECLTYPE(element.Type)) << (element.UsageIndex * 3);
     }
   }

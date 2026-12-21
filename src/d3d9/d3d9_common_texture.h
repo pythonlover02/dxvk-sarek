@@ -146,9 +146,42 @@ namespace dxvk {
     }
 
 
+    VkDeviceSize GetBufferOffset(UINT Subresource) const {
+      return m_bufferOffsets[Subresource];
+    }
+
+
     DxvkBufferSliceHandle GetMappedSlice(UINT Subresource) {
       return m_mappedSlices[Subresource];
     }
+
+    /**
+     * \brief Memory the application passed for a system memory surface
+     *
+     * D3D9Ex lets single level system memory textures and offscreen
+     * plain surfaces live in memory of the application, the shared
+     * handle pointer holds it. Locks return it, the buffer that the
+     * GPU reads and writes is kept in step with it.
+     */
+    void* GetImportedPointer() const {
+      return m_importedPointer;
+    }
+
+    void SetImportedPointer(void* pPointer) {
+      m_importedPointer = pPointer;
+    }
+
+    /**
+     * \brief Row pitch of application memory
+     *
+     * Rows are tightly packed there, unlike in the
+     * buffer where each row is aligned to 4 bytes.
+     */
+    uint32_t GetImportedPointerPitch() const;
+
+    void CopyImportedPointerToBuffer(void* pBuffer) const;
+
+    void CopyBufferToImportedPointer();
 
 
     DxvkBufferSliceHandle DiscardMapSlice(UINT Subresource) {
@@ -244,6 +277,17 @@ namespace dxvk {
      * \returns Whether an allocation happened
      */
     bool CreateBufferSubresource(UINT Subresource);
+
+    /**
+     * \brief Whether all subresources share one buffer
+     *
+     * Textures outside the default pool are never discarded, so they
+     * keep every mip level of a face back to back in one buffer, as
+     * applications may write all levels through the first lock.
+     */
+    bool UsesSharedBuffer() const {
+      return m_desc.Pool != D3DPOOL_DEFAULT && !IsAutomaticMip();
+    }
 
     /**
      * \brief Destroys a buffer
@@ -487,12 +531,16 @@ namespace dxvk {
     D3DRESOURCETYPE               m_type;
     D3D9_COMMON_TEXTURE_MAP_MODE  m_mapMode;
 
+    void*                         m_importedPointer = nullptr;
+
     Rc<DxvkImage>                 m_image;
     Rc<DxvkImage>                 m_resolveImage;
     D3D9SubresourceArray<
       Rc<DxvkBuffer>>             m_buffers;
     D3D9SubresourceArray<
       DxvkBufferSliceHandle>      m_mappedSlices;
+    D3D9SubresourceArray<
+      VkDeviceSize>               m_bufferOffsets = { };
     D3D9SubresourceArray<
       uint64_t>                   m_seqs = { };
 

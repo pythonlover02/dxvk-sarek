@@ -233,6 +233,19 @@ namespace dxvk {
      && !m_parent->GetOptions().supportCubeDepthFormats)
       return D3DERR_NOTAVAILABLE;
 
+    // Formats converted on the GPU are written to by a compute shader,
+    // textures cannot be created where the image format has no storage
+    if (mapping.ConversionFormatInfo.FormatType != D3D9ConversionFormat_None) {
+      VkFormat imageFormat = mapping.ConversionFormatInfo.FormatColor != VK_FORMAT_UNDEFINED
+        ? mapping.ConversionFormatInfo.FormatColor
+        : mapping.FormatColor;
+
+      VkFormatProperties props = m_adapter->formatProperties(imageFormat);
+
+      if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+        return D3DERR_NOTAVAILABLE;
+    }
+
     // Let's actually ask Vulkan now that we got some quirks out the way!
     return CheckDeviceVkFormat(mapping.FormatColor, Usage, RType);
   }

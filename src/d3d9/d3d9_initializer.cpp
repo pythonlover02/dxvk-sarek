@@ -115,7 +115,7 @@ namespace dxvk {
     for (uint32_t a = 0; a < desc->ArraySize; a++) {
       for (uint32_t m = 0; m < desc->MipLevels; m++) {
         uint32_t subresource = pTexture->CalcSubresource(a, m);
-        DxvkBufferSliceHandle mapSlice  = pTexture->GetBuffer(subresource)->getSliceHandle();
+        DxvkBufferSliceHandle mapSlice  = pTexture->GetMappedSlice(subresource);
 
         if (pInitialData != nullptr) {
           VkExtent3D mipExtent = pTexture->GetExtentMip(m);

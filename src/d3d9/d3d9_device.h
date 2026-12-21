@@ -674,6 +674,25 @@ namespace dxvk {
             DWORD                             MapFlags);
 
     /**
+     * \brief Writes application memory of a surface to its buffer
+     *
+     * Uses a fresh buffer slice, copies the GPU still
+     * reads from the old one keep their data.
+     */
+    void UploadImportedPointer(
+            D3D9CommonTexture*                pResource);
+
+    /**
+     * \brief Copies GPU results back to application memory
+     *
+     * Applications read the memory they passed without locking,
+     * so copies into such a surface wait for the GPU right away.
+     */
+    void ReadbackImportedPointer(
+            D3D9CommonTexture*                pResource,
+            UINT                              Subresource);
+
+    /**
      * \brief Locks a subresource of an image
      *
      * \param [in] Subresource The subresource of the image to lock
