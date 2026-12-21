@@ -16,6 +16,12 @@ namespace dxvk {
     /// Enable state cache
     bool enableStateCache = true;
 
+    /// Directory for the cache files, empty for the default
+    std::string stateCachePath;
+
+    /// Enable OpenVR support
+    bool enableOpenVR = true;
+
     /// Number of compiler threads
     /// when using the state cache
     int32_t numCompilerThreads = 0;

@@ -84,6 +84,8 @@ namespace dxvk {
 
     static LoaderBackend parseBackend(const std::string& str);
 
+    static std::string deviceFilter();
+
     static const char* backendName(LoaderBackend backend);
 
     static bool isVulkanUsable();

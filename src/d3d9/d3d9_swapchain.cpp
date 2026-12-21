@@ -843,7 +843,7 @@ namespace dxvk {
     if (pPresentParams->BackBufferFormat == D3DFMT_UNKNOWN)
       pPresentParams->BackBufferFormat = D3DFMT_X8R8G8B8;
 
-    if (env::getEnvVar("DXVK_FORCE_WINDOWED") == "1")
+    if (m_parent->GetOptions()->forceWindowed)
       pPresentParams->Windowed         = TRUE;
   }
 

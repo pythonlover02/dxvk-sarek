@@ -136,6 +136,9 @@ namespace dxvk {
     /// Forced aspect ratio, disable other modes
     std::string forceAspectRatio;
 
+    /// Always create the swap chain in windowed mode
+    bool forceWindowed;
+
     /// Forced refresh rate, disable other modes
     uint32_t forceRefreshRate;
 

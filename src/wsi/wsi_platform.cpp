@@ -1,7 +1,6 @@
 #include "wsi_platform.h"
 #include "wsi_monitor.h"
 #include "wsi_window.h"
-#include "../util/util_env.h"
 #include "../util/util_error.h"
 
 namespace dxvk::wsi {
@@ -10,14 +9,10 @@ namespace dxvk::wsi {
   };
 
   static WsiDriver* createDriver() {
-    std::string hint = dxvk::env::getEnvVar("DXVK_WSI_DRIVER");
-    if (hint == "")
-      hint = "Win32";
-
     for (const WsiBootstrap *b : wsiBootstrap) {
       WsiDriver *driver = nullptr;
 
-      if (hint == b->name && b->createDriver(&driver))
+      if (b->createDriver(&driver))
         return driver;
     }
 
