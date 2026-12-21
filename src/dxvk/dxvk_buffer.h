@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_buffer.h"
+#else
+
 #include <unordered_map>
 #include <vector>
 
@@ -689,3 +693,5 @@ namespace dxvk {
   };
   
 }
+
+#endif
