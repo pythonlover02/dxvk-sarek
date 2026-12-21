@@ -214,6 +214,7 @@ namespace dxvk {
     pResource->GetType(&resourceDim);
     
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    uint32_t mipLevels = 0;
     uint32_t numLayers = 0;
     
     switch (resourceDim) {
@@ -228,6 +229,7 @@ namespace dxvk {
         }
         
         format    = resourceDesc.Format;
+        mipLevels = resourceDesc.MipLevels;
         numLayers = resourceDesc.ArraySize;
       } break;
       
@@ -244,6 +246,7 @@ namespace dxvk {
         }
         
         format    = resourceDesc.Format;
+        mipLevels = resourceDesc.MipLevels;
         numLayers = resourceDesc.ArraySize;
       } break;
       
@@ -253,27 +256,43 @@ namespace dxvk {
     
     if (pDesc->Format == DXGI_FORMAT_UNKNOWN)
       pDesc->Format = format;
-    
+
+    if (resourceDim != D3D11_RESOURCE_DIMENSION_BUFFER && IsTypelessFormat(pDesc->Format))
+      return E_INVALIDARG;
+
+    // Ranges must lie inside the resource, a count of -1 takes the rest
     switch (pDesc->ViewDimension) {
+      case D3D11_DSV_DIMENSION_TEXTURE1D:
+        if (pDesc->Texture1D.MipSlice >= mipLevels)
+          return E_INVALIDARG;
+        break;
+
       case D3D11_DSV_DIMENSION_TEXTURE1DARRAY:
-        if (pDesc->Texture1DArray.ArraySize > numLayers - pDesc->Texture1DArray.FirstArraySlice)
-          pDesc->Texture1DArray.ArraySize = numLayers - pDesc->Texture1DArray.FirstArraySlice;
+        if (pDesc->Texture1DArray.MipSlice >= mipLevels
+         || !NormalizeViewRange(pDesc->Texture1DArray.FirstArraySlice, pDesc->Texture1DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
-      
+
+      case D3D11_DSV_DIMENSION_TEXTURE2D:
+        if (pDesc->Texture2D.MipSlice >= mipLevels)
+          return E_INVALIDARG;
+        break;
+
       case D3D11_DSV_DIMENSION_TEXTURE2DARRAY:
-        if (pDesc->Texture2DArray.ArraySize > numLayers - pDesc->Texture2DArray.FirstArraySlice)
-          pDesc->Texture2DArray.ArraySize = numLayers - pDesc->Texture2DArray.FirstArraySlice;
+        if (pDesc->Texture2DArray.MipSlice >= mipLevels
+         || !NormalizeViewRange(pDesc->Texture2DArray.FirstArraySlice, pDesc->Texture2DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
-      
+
       case D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY:
-        if (pDesc->Texture2DMSArray.ArraySize > numLayers - pDesc->Texture2DMSArray.FirstArraySlice)
-          pDesc->Texture2DMSArray.ArraySize = numLayers - pDesc->Texture2DMSArray.FirstArraySlice;
+        if (!NormalizeViewRange(pDesc->Texture2DMSArray.FirstArraySlice, pDesc->Texture2DMSArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
-      
+
       default:
         break;
     }
-    
+
     return S_OK;
   }
   

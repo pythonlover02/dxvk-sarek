@@ -72,6 +72,22 @@ namespace dxvk {
   }
 
 
+  // Initial data must point to memory for every subresource
+  static bool IsValidInitialData(
+    const D3D11_SUBRESOURCE_DATA*   pInitialData,
+          uint32_t                  SubresourceCount) {
+    if (!pInitialData)
+      return true;
+
+    for (uint32_t i = 0; i < SubresourceCount; i++) {
+      if (!pInitialData[i].pSysMem)
+        return false;
+    }
+
+    return true;
+  }
+
+
   HRESULT STDMETHODCALLTYPE D3D11Device::CreateBuffer(
     const D3D11_BUFFER_DESC*      pDesc,
     const D3D11_SUBRESOURCE_DATA* pInitialData,
@@ -86,6 +102,9 @@ namespace dxvk {
 
     if (FAILED(hr))
       return hr;
+
+    if (!IsValidInitialData(pInitialData, 1))
+      return E_INVALIDARG;
 
     if (!ppBuffer)
       return S_FALSE;
@@ -131,6 +150,9 @@ namespace dxvk {
       return hr;
 
     if (desc.MiscFlags & D3D11_RESOURCE_MISC_TILED)
+      return E_INVALIDARG;
+
+    if (!IsValidInitialData(pInitialData, desc.MipLevels * desc.ArraySize))
       return E_INVALIDARG;
 
     if (!ppTexture1D)
@@ -209,6 +231,9 @@ namespace dxvk {
     if (FAILED(hr))
       return hr;
 
+    if (!IsValidInitialData(pInitialData, desc.MipLevels * desc.ArraySize))
+      return E_INVALIDARG;
+
     if (!ppTexture2D)
       return S_FALSE;
 
@@ -284,6 +309,9 @@ namespace dxvk {
     if (FAILED(hr))
       return hr;
 
+    if (!IsValidInitialData(pInitialData, desc.MipLevels * desc.ArraySize))
+      return E_INVALIDARG;
+
     if (!ppTexture3D)
       return S_FALSE;
 
@@ -304,6 +332,9 @@ namespace dxvk {
     const D3D11_SHADER_RESOURCE_VIEW_DESC*  pDesc,
           ID3D11ShaderResourceView**        ppSRView) {
     InitReturnPtr(ppSRView);
+
+    if (!pResource)
+      return E_INVALIDARG;
 
     uint32_t plane = GetViewPlaneIndex(pResource, pDesc ? pDesc->Format : DXGI_FORMAT_UNKNOWN);
 
@@ -381,6 +412,9 @@ namespace dxvk {
     const D3D11_UNORDERED_ACCESS_VIEW_DESC* pDesc,
           ID3D11UnorderedAccessView**       ppUAView) {
     InitReturnPtr(ppUAView);
+
+    if (!pResource)
+      return E_INVALIDARG;
 
     uint32_t plane = GetViewPlaneIndex(pResource, pDesc ? pDesc->Format : DXGI_FORMAT_UNKNOWN);
 
@@ -460,6 +494,9 @@ namespace dxvk {
     const D3D11_RENDER_TARGET_VIEW_DESC*    pDesc,
           ID3D11RenderTargetView**          ppRTView) {
     InitReturnPtr(ppRTView);
+
+    if (!pResource)
+      return E_INVALIDARG;
 
     uint32_t plane = GetViewPlaneIndex(pResource, pDesc ? pDesc->Format : DXGI_FORMAT_UNKNOWN);
 
@@ -787,6 +824,129 @@ namespace dxvk {
   }
 
 
+  bool D3D11Device::ValidateStreamOutput(
+    const void*                       pShaderBytecode,
+          SIZE_T                      BytecodeLength,
+    const D3D11_SO_DECLARATION_ENTRY* pSODeclaration,
+          UINT                        NumEntries,
+    const UINT*                       pBufferStrides,
+          UINT                        NumStrides,
+          UINT                        RasterizedStream) {
+    bool fl11 = m_featureLevel >= D3D_FEATURE_LEVEL_11_0;
+
+    if (NumEntries > D3D11_SO_STREAM_COUNT * D3D11_SO_OUTPUT_COMPONENT_COUNT
+     || (pSODeclaration && !NumEntries)
+     || (NumEntries && !pSODeclaration))
+      return false;
+
+    // Before 11_0, stream 0 is always rasterized
+    if (fl11 ? (RasterizedStream != D3D11_SO_NO_RASTERIZED_STREAM && RasterizedStream >= D3D11_SO_STREAM_COUNT)
+             : RasterizedStream != 0)
+      return false;
+
+    if (NumStrides > D3D11_SO_BUFFER_SLOT_COUNT || (!fl11 && NumStrides > 1)
+     || (!fl11 && NumStrides && !NumEntries))
+      return false;
+
+    Rc<DxbcIsgn> osgn;
+    bool geometryShader = false;
+
+    try {
+      DxbcReader reader(reinterpret_cast<const char*>(pShaderBytecode), BytecodeLength);
+      DxbcModule module(reader);
+      osgn = module.osgn();
+      geometryShader = module.programInfo().type() == DxbcProgramType::GeometryShader;
+    } catch (const DxvkError& e) {
+      Logger::err(e.message());
+      return false;
+    }
+
+    // Vertex and domain shaders need something to write
+    if (!geometryShader && !NumEntries)
+      return false;
+
+    std::array<uint32_t, D3D11_SO_BUFFER_SLOT_COUNT> slotComponents = { };
+    std::array<uint32_t, D3D11_SO_BUFFER_SLOT_COUNT> slotEntries = { };
+    std::array<bool,     D3D11_SO_BUFFER_SLOT_COUNT> slotNamed = { };
+
+    for (uint32_t i = 0; i < NumEntries; i++) {
+      const D3D11_SO_DECLARATION_ENTRY& e = pSODeclaration[i];
+
+      if (e.Stream >= D3D11_SO_STREAM_COUNT || (!fl11 && e.Stream)
+       || e.OutputSlot >= D3D11_SO_BUFFER_SLOT_COUNT)
+        return false;
+
+      if (!e.SemanticName) {
+        // Gaps skip whole components and have no semantic
+        if (e.SemanticIndex || e.StartComponent || !e.ComponentCount)
+          return false;
+      } else {
+        if (e.StartComponent > 3 || !e.ComponentCount || e.ComponentCount > 4
+         || e.StartComponent + e.ComponentCount > 4)
+          return false;
+
+        // The components must exist in the output signature, counted
+        // from the first component of the element
+        const DxbcSgnEntry* sgn = osgn != nullptr
+          ? osgn->find(e.SemanticName, e.SemanticIndex, e.Stream) : nullptr;
+
+        if (!sgn || e.StartComponent + e.ComponentCount > sgn->componentMask.popCount())
+          return false;
+
+        uint32_t mask = ((1u << e.ComponentCount) - 1u) << e.StartComponent;
+
+        // An output can only be written once per stream
+        for (uint32_t j = 0; j < i; j++) {
+          const D3D11_SO_DECLARATION_ENTRY& o = pSODeclaration[j];
+
+          if (!o.SemanticName || o.Stream != e.Stream || o.SemanticIndex != e.SemanticIndex
+           || !DxbcIsgn::compareSemanticNames(o.SemanticName, e.SemanticName))
+            continue;
+
+          uint32_t other = ((1u << o.ComponentCount) - 1u) << o.StartComponent;
+
+          if (other & mask)
+            return false;
+        }
+
+        slotNamed[e.OutputSlot] = true;
+      }
+
+      slotComponents[e.OutputSlot] += e.ComponentCount;
+      slotEntries[e.OutputSlot] += 1;
+    }
+
+    uint32_t usedSlots = 0;
+
+    for (uint32_t i = 0; i < D3D11_SO_BUFFER_SLOT_COUNT; i++) {
+      if (!slotEntries[i])
+        continue;
+
+      usedSlots += 1;
+
+      // A slot with gaps alone writes nothing
+      if (!slotNamed[i])
+        return false;
+
+      if (NumStrides) {
+        if (i >= NumStrides || pBufferStrides[i] % 4
+         || pBufferStrides[i] < slotComponents[i] * sizeof(uint32_t))
+          return false;
+      }
+    }
+
+    // Before 11_0, several buffers take one element each
+    if (!fl11 && usedSlots > 1) {
+      for (uint32_t i = 0; i < D3D11_SO_BUFFER_SLOT_COUNT; i++) {
+        if (slotEntries[i] > 1)
+          return false;
+      }
+    }
+
+    return true;
+  }
+
+
   HRESULT STDMETHODCALLTYPE D3D11Device::CreateGeometryShaderWithStreamOutput(
     const void*                       pShaderBytecode,
           SIZE_T                      BytecodeLength,
@@ -803,6 +963,10 @@ namespace dxvk {
     if (!m_dxvkDevice->features().extTransformFeedback.transformFeedback)
       return DXGI_ERROR_INVALID_CALL;
 
+    if (!ValidateStreamOutput(pShaderBytecode, BytecodeLength,
+        pSODeclaration, NumEntries, pBufferStrides, NumStrides, RasterizedStream))
+      return E_INVALIDARG;
+
     // Zero-init some counterss so that we can increment
     // them while walking over the stream output entries
     DxbcXfbInfo xfb = { };
@@ -810,16 +974,7 @@ namespace dxvk {
     for (uint32_t i = 0; i < NumEntries; i++) {
       const D3D11_SO_DECLARATION_ENTRY* so = &pSODeclaration[i];
 
-      if (so->OutputSlot >= D3D11_SO_BUFFER_SLOT_COUNT)
-        return E_INVALIDARG;
-
       if (so->SemanticName != nullptr) {
-        if (so->Stream >= D3D11_SO_BUFFER_SLOT_COUNT
-         || so->StartComponent >= 4
-         || so->ComponentCount <  1
-         || so->ComponentCount >  4)
-          return E_INVALIDARG;
-
         DxbcXfbEntry* entry = &xfb.entries[xfb.entryCount++];
         entry->semanticName   = so->SemanticName;
         entry->semanticIndex  = so->SemanticIndex;
@@ -838,10 +993,8 @@ namespace dxvk {
       xfb.strides[i] = pBufferStrides[i];
 
     // Set stream to rasterize, if any
-    xfb.rasterizedStream = -1;
-
-    if (RasterizedStream != D3D11_SO_NO_RASTERIZED_STREAM)
-      Logger::err("D3D11: CreateGeometryShaderWithStreamOutput: Rasterized stream not supported");
+    xfb.rasterizedStream = RasterizedStream != D3D11_SO_NO_RASTERIZED_STREAM
+      ? int32_t(RasterizedStream) : -1;
 
     // Compute hash from both the xfb info and the source
     // code, because both influence the generated code

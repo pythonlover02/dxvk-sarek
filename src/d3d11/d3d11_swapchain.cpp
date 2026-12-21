@@ -96,12 +96,17 @@ namespace dxvk {
           void**                    ppBuffer) {
     InitReturnPtr(ppBuffer);
 
-    if (BufferId > 0) {
-      Logger::err("D3D11: GetImage: BufferId > 0 not supported");
-      return DXGI_ERROR_UNSUPPORTED;
+    if (BufferId >= m_backBuffers.size()) {
+      Logger::err("D3D11: GetImage: Invalid buffer ID");
+      return DXGI_ERROR_INVALID_CALL;
     }
 
-    return m_backBuffer->QueryInterface(riid, ppBuffer);
+    // Moving the contents between buffers costs a copy for each
+    // buffer, so only do it once the application can see them
+    if (BufferId > 0)
+      m_rotate = true;
+
+    return m_backBuffers[BufferId]->QueryInterface(riid, ppBuffer);
   }
 
 
@@ -322,8 +327,59 @@ namespace dxvk {
       SubmitPresent(immediateContext, sync, i);
     }
 
+    if (m_rotate && m_backBuffers.size() > 1)
+      RotateBackBuffers(immediateContext);
+
     SyncFrameLatency();
     return S_OK;
+  }
+
+
+  void D3D11SwapChain::RotateBackBuffers(D3D11ImmediateContext* pContext) {
+    // After a present, the contents of each buffer move to the one
+    // before it, and the presented image moves to the last buffer
+    std::vector<Rc<DxvkImage>> images;
+
+    for (const auto& buffer : m_backBuffers)
+      images.push_back(GetCommonTexture(buffer.ptr())->GetImage());
+
+    if (m_rotateImage == nullptr) {
+      DxvkImageCreateInfo info = images[0]->info();
+      info.usage  = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+      info.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;
+      info.access = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+      info.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+      info.flags  = 0;
+      info.shared = VK_FALSE;
+      info.viewFormatCount = 0;
+      info.viewFormats = nullptr;
+      info.sharing = DxvkSharedHandleInfo();
+
+      m_rotateImage = m_device->createImage(info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    }
+
+    auto lock = pContext->LockContext();
+
+    pContext->EmitCs([
+      cImages = std::move(images),
+      cTemp   = m_rotateImage
+    ] (DxvkContext* ctx) {
+      VkImageSubresourceLayers layers = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+      VkExtent3D extent = cTemp->info().extent;
+
+      auto copy = [&] (const Rc<DxvkImage>& dst, const Rc<DxvkImage>& src) {
+        ctx->copyImage(dst, layers, VkOffset3D(), src, layers, VkOffset3D(), extent);
+      };
+
+      copy(cTemp, cImages[0]);
+
+      for (size_t i = 0; i + 1 < cImages.size(); i++)
+        copy(cImages[i], cImages[i + 1]);
+
+      copy(cImages.back(), cTemp);
+    });
+
+    pContext->FlushCsChunk();
   }
 
 
@@ -469,6 +525,12 @@ namespace dxvk {
     m_swapImage         = nullptr;
     m_swapImageView     = nullptr;
     m_backBuffer        = nullptr;
+    m_rotateImage       = nullptr;
+    m_backBuffers.clear();
+
+    bool sequential = m_desc.SwapEffect == DXGI_SWAP_EFFECT_SEQUENTIAL
+                   || m_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    uint32_t backBufferCount = sequential ? std::max(m_desc.BufferCount, 1u) : 1u;
 
     // Create new back buffer
     D3D11_COMMON_TEXTURE_DESC desc;
@@ -503,7 +565,12 @@ namespace dxvk {
      || m_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD)
       dxgiUsage |= DXGI_USAGE_DISCARD_ON_PRESENT;
 
-    m_backBuffer = new D3D11Texture2D(m_parent, this, &desc, dxgiUsage);
+    for (uint32_t i = 0; i < backBufferCount; i++) {
+      m_backBuffers.push_back(new D3D11Texture2D(m_parent, this, &desc, dxgiUsage));
+      dxgiUsage |= DXGI_USAGE_READ_ONLY;
+    }
+
+    m_backBuffer = m_backBuffers[0];
     m_swapImage = GetCommonTexture(m_backBuffer.ptr())->GetImage();
 
     // Create an image view that allows the
@@ -531,8 +598,10 @@ namespace dxvk {
     m_context->beginRecording(
       m_device->createCommandList());
 
-    m_context->initImage(m_swapImage,
-      subresources, VK_IMAGE_LAYOUT_UNDEFINED);
+    for (const auto& buffer : m_backBuffers) {
+      m_context->initImage(GetCommonTexture(buffer.ptr())->GetImage(),
+        subresources, VK_IMAGE_LAYOUT_UNDEFINED);
+    }
 
     m_device->submitCommandList(
       m_context->endRecording(),

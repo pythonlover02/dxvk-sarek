@@ -445,14 +445,28 @@ namespace dxvk {
       d3d11Entries[i].OutputSlot      = pSODeclaration[i].OutputSlot;
     }
 
+    // The stride describes the one buffer of a single slot declaration,
+    // and must be zero without entries or with several slots
+    bool singleSlot = true;
+
+    for (uint32_t i = 0; i < NumEntries; i++)
+      singleSlot &= pSODeclaration[i].OutputSlot == 0;
+
+    bool useStride = NumEntries && singleSlot;
+
+    if (useStride != (OutputStreamStride != 0))
+      return E_INVALIDARG;
+
+    // D3D10 always rasterizes the stream
     ID3D11GeometryShader* d3d11Shader = nullptr;
 
     HRESULT hr = m_device->CreateGeometryShaderWithStreamOutput(
       pShaderBytecode, BytecodeLength,
-      d3d11Entries.data(),
+      NumEntries ? d3d11Entries.data() : nullptr,
       d3d11Entries.size(),
-      &OutputStreamStride, 1,
-      D3D11_SO_NO_RASTERIZED_STREAM, nullptr,
+      useStride ? &OutputStreamStride : nullptr,
+      useStride ? 1 : 0,
+      0, nullptr,
       ppGeometryShader ? &d3d11Shader : nullptr);
     
     if (hr != S_OK)
@@ -634,6 +648,9 @@ namespace dxvk {
     const D3D10_QUERY_DESC*                 pPredicateDesc,
           ID3D10Predicate**                 ppPredicate) {
     InitReturnPtr(ppPredicate);
+
+    if (pPredicateDesc == nullptr)
+      return E_INVALIDARG;
 
     D3D11_QUERY_DESC d3d11Desc;
     d3d11Desc.Query      = D3D11_QUERY(pPredicateDesc->Query);
@@ -1516,18 +1533,31 @@ namespace dxvk {
           UINT*                             NumViewports,
           D3D10_VIEWPORT*                   pViewports) {
     D3D11_VIEWPORT vp[D3D10_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
-    m_context->RSGetViewports(NumViewports, pViewports != nullptr ? vp : nullptr);
 
-    if (pViewports != nullptr) {
-      for (uint32_t i = 0; i < *NumViewports; i++) {
-        pViewports[i].TopLeftX = int32_t(vp[i].TopLeftX);
-        pViewports[i].TopLeftY = int32_t(vp[i].TopLeftY);
-        pViewports[i].Width    = uint32_t(vp[i].Width);
-        pViewports[i].Height   = uint32_t(vp[i].Height);
-        pViewports[i].MinDepth = vp[i].MinDepth;
-        pViewports[i].MaxDepth = vp[i].MaxDepth;
-      }
+    if (pViewports == nullptr) {
+      m_context->RSGetViewports(NumViewports, nullptr);
+      return;
     }
+
+    // The caller may pass more entries than there are viewports, the
+    // ones past the last are zeroed as D3D11 does
+    UINT requested = *NumViewports;
+    UINT count = std::min<UINT>(requested, D3D10_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
+    m_context->RSGetViewports(&count, vp);
+
+    for (uint32_t i = 0; i < requested; i++) {
+      D3D11_VIEWPORT src = i < D3D10_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE
+        ? vp[i] : D3D11_VIEWPORT();
+
+      pViewports[i].TopLeftX = int32_t(src.TopLeftX);
+      pViewports[i].TopLeftY = int32_t(src.TopLeftY);
+      pViewports[i].Width    = uint32_t(src.Width);
+      pViewports[i].Height   = uint32_t(src.Height);
+      pViewports[i].MinDepth = src.MinDepth;
+      pViewports[i].MaxDepth = src.MaxDepth;
+    }
+
+    *NumViewports = count;
   }
 
 

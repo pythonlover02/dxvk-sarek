@@ -39,7 +39,7 @@ namespace dxvk {
    */
   struct DxbcXfbInfo {
     uint32_t      entryCount;
-    DxbcXfbEntry  entries[128];
+    DxbcXfbEntry  entries[512];
     uint32_t      strides[4];
     int32_t       rasterizedStream;
   };

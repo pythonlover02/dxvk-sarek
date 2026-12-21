@@ -325,6 +325,7 @@ namespace dxvk {
     pResource->GetType(&resourceDim);
 
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    uint32_t mipLevels = 0;
     uint32_t numLayers = 0;
 
     switch (resourceDim) {
@@ -346,6 +347,7 @@ namespace dxvk {
         }
 
         format    = resourceDesc.Format;
+        mipLevels = resourceDesc.MipLevels;
         numLayers = resourceDesc.ArraySize;
       } break;
 
@@ -360,6 +362,7 @@ namespace dxvk {
         }
 
         format    = resourceDesc.Format;
+        mipLevels = resourceDesc.MipLevels;
         numLayers = resourceDesc.ArraySize;
       } break;
 
@@ -373,7 +376,9 @@ namespace dxvk {
         }
 
         format    = resourceDesc.Format;
-        numLayers = std::max(resourceDesc.Depth >> pDesc->Texture3D.MipSlice, 1u);
+        mipLevels = resourceDesc.MipLevels;
+        numLayers = pDesc->Texture3D.MipSlice < mipLevels
+          ? std::max(resourceDesc.Depth >> pDesc->Texture3D.MipSlice, 1u) : 0u;
       } break;
 
       default:
@@ -383,28 +388,43 @@ namespace dxvk {
     if (pDesc->Format == DXGI_FORMAT_UNKNOWN)
       pDesc->Format = format;
 
+    // Raw buffer views are the only ones with a typeless format
+    if (resourceDim != D3D11_RESOURCE_DIMENSION_BUFFER && IsTypelessFormat(pDesc->Format))
+      return E_INVALIDARG;
+
+    // Ranges must lie inside the resource, a count of -1 takes the rest
     switch (pDesc->ViewDimension) {
       case D3D11_UAV_DIMENSION_BUFFER:
         if (pDesc->Buffer.NumElements == 0)
           return E_INVALIDARG;
         break;
 
+      case D3D11_UAV_DIMENSION_TEXTURE1D:
+        if (pDesc->Texture1D.MipSlice >= mipLevels)
+          return E_INVALIDARG;
+        break;
+
       case D3D11_UAV_DIMENSION_TEXTURE1DARRAY:
-        if (pDesc->Texture1DArray.ArraySize > numLayers - pDesc->Texture1DArray.FirstArraySlice)
-          pDesc->Texture1DArray.ArraySize = numLayers - pDesc->Texture1DArray.FirstArraySlice;
+        if (pDesc->Texture1DArray.MipSlice >= mipLevels
+         || !NormalizeViewRange(pDesc->Texture1DArray.FirstArraySlice, pDesc->Texture1DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
 
       case D3D11_UAV_DIMENSION_TEXTURE2D:
+        if (pDesc->Texture2D.MipSlice >= mipLevels)
+          return E_INVALIDARG;
         break;
 
       case D3D11_UAV_DIMENSION_TEXTURE2DARRAY:
-        if (pDesc->Texture2DArray.ArraySize > numLayers - pDesc->Texture2DArray.FirstArraySlice)
-          pDesc->Texture2DArray.ArraySize = numLayers - pDesc->Texture2DArray.FirstArraySlice;
+        if (pDesc->Texture2DArray.MipSlice >= mipLevels
+         || !NormalizeViewRange(pDesc->Texture2DArray.FirstArraySlice, pDesc->Texture2DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
 
       case D3D11_UAV_DIMENSION_TEXTURE3D:
-        if (pDesc->Texture3D.WSize > numLayers - pDesc->Texture3D.FirstWSlice)
-          pDesc->Texture3D.WSize = numLayers - pDesc->Texture3D.FirstWSlice;
+        if (pDesc->Texture3D.MipSlice >= mipLevels
+         || !NormalizeViewRange(pDesc->Texture3D.FirstWSlice, pDesc->Texture3D.WSize, numLayers))
+          return E_INVALIDARG;
         break;
 
       default:

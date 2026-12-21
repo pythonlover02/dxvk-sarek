@@ -329,7 +329,20 @@ namespace dxvk {
 
         pDesc->Format = resourceDesc.Format;
 
-        if (resourceDesc.SampleDesc.Count == 1) {
+        if (resourceDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) {
+          // Cube compatible textures get cube views by default
+          if (resourceDesc.ArraySize == 6) {
+            pDesc->ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
+            pDesc->TextureCube.MostDetailedMip = 0;
+            pDesc->TextureCube.MipLevels       = resourceDesc.MipLevels;
+          } else {
+            pDesc->ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY;
+            pDesc->TextureCubeArray.MostDetailedMip  = 0;
+            pDesc->TextureCubeArray.MipLevels        = resourceDesc.MipLevels;
+            pDesc->TextureCubeArray.First2DArrayFace = 0;
+            pDesc->TextureCubeArray.NumCubes         = resourceDesc.ArraySize / 6;
+          }
+        } else if (resourceDesc.SampleDesc.Count == 1) {
           if (resourceDesc.ArraySize == 1) {
             pDesc->ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
             pDesc->Texture2D.MostDetailedMip = 0;
@@ -513,6 +526,10 @@ namespace dxvk {
     if (pDesc->Format == DXGI_FORMAT_UNKNOWN)
       pDesc->Format = format;
 
+    if (resourceDim != D3D11_RESOURCE_DIMENSION_BUFFER && IsTypelessFormat(pDesc->Format))
+      return E_INVALIDARG;
+
+    // Ranges must lie inside the resource, a count of -1 takes the rest
     switch (pDesc->ViewDimension) {
       case D3D11_SRV_DIMENSION_BUFFER:
         if (pDesc->Buffer.NumElements == 0)
@@ -525,49 +542,56 @@ namespace dxvk {
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURE1D:
-        if (pDesc->Texture1D.MipLevels > mipLevels - pDesc->Texture1D.MostDetailedMip)
-          pDesc->Texture1D.MipLevels = mipLevels - pDesc->Texture1D.MostDetailedMip;
+        if (!NormalizeViewRange(pDesc->Texture1D.MostDetailedMip, pDesc->Texture1D.MipLevels, mipLevels))
+          return E_INVALIDARG;
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURE1DARRAY:
-        if (pDesc->Texture1DArray.MipLevels > mipLevels - pDesc->Texture1DArray.MostDetailedMip)
-          pDesc->Texture1DArray.MipLevels = mipLevels - pDesc->Texture1DArray.MostDetailedMip;
-        if (pDesc->Texture1DArray.ArraySize > numLayers - pDesc->Texture1DArray.FirstArraySlice)
-          pDesc->Texture1DArray.ArraySize = numLayers - pDesc->Texture1DArray.FirstArraySlice;
+        if (!NormalizeViewRange(pDesc->Texture1DArray.MostDetailedMip, pDesc->Texture1DArray.MipLevels, mipLevels)
+         || !NormalizeViewRange(pDesc->Texture1DArray.FirstArraySlice, pDesc->Texture1DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURE2D:
-        if (pDesc->Texture2D.MipLevels > mipLevels - pDesc->Texture2D.MostDetailedMip)
-          pDesc->Texture2D.MipLevels = mipLevels - pDesc->Texture2D.MostDetailedMip;
+        if (!NormalizeViewRange(pDesc->Texture2D.MostDetailedMip, pDesc->Texture2D.MipLevels, mipLevels))
+          return E_INVALIDARG;
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURE2DARRAY:
-        if (pDesc->Texture2DArray.MipLevels > mipLevels - pDesc->Texture2DArray.MostDetailedMip)
-          pDesc->Texture2DArray.MipLevels = mipLevels - pDesc->Texture2DArray.MostDetailedMip;
-        if (pDesc->Texture2DArray.ArraySize > numLayers - pDesc->Texture2DArray.FirstArraySlice)
-          pDesc->Texture2DArray.ArraySize = numLayers - pDesc->Texture2DArray.FirstArraySlice;
+        if (!NormalizeViewRange(pDesc->Texture2DArray.MostDetailedMip, pDesc->Texture2DArray.MipLevels, mipLevels)
+         || !NormalizeViewRange(pDesc->Texture2DArray.FirstArraySlice, pDesc->Texture2DArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY:
-        if (pDesc->Texture2DMSArray.ArraySize > numLayers - pDesc->Texture2DMSArray.FirstArraySlice)
-          pDesc->Texture2DMSArray.ArraySize = numLayers - pDesc->Texture2DMSArray.FirstArraySlice;
+        if (!NormalizeViewRange(pDesc->Texture2DMSArray.FirstArraySlice, pDesc->Texture2DMSArray.ArraySize, numLayers))
+          return E_INVALIDARG;
         break;
 
       case D3D11_SRV_DIMENSION_TEXTURECUBE:
-        if (pDesc->TextureCube.MipLevels > mipLevels - pDesc->TextureCube.MostDetailedMip)
-          pDesc->TextureCube.MipLevels = mipLevels - pDesc->TextureCube.MostDetailedMip;
+        if (numLayers < 6 || !NormalizeViewRange(pDesc->TextureCube.MostDetailedMip, pDesc->TextureCube.MipLevels, mipLevels))
+          return E_INVALIDARG;
         break;
 
-      case D3D11_SRV_DIMENSION_TEXTURECUBEARRAY:
-        if (pDesc->TextureCubeArray.MipLevels > mipLevels - pDesc->TextureCubeArray.MostDetailedMip)
-          pDesc->TextureCubeArray.MipLevels = mipLevels - pDesc->TextureCubeArray.MostDetailedMip;
-        if (pDesc->TextureCubeArray.NumCubes > (numLayers - pDesc->TextureCubeArray.First2DArrayFace) / 6)
-          pDesc->TextureCubeArray.NumCubes = (numLayers - pDesc->TextureCubeArray.First2DArrayFace) / 6;
-        break;
+      case D3D11_SRV_DIMENSION_TEXTURECUBEARRAY: {
+        if (!NormalizeViewRange(pDesc->TextureCubeArray.MostDetailedMip, pDesc->TextureCubeArray.MipLevels, mipLevels))
+          return E_INVALIDARG;
+
+        if (pDesc->TextureCubeArray.First2DArrayFace >= numLayers)
+          return E_INVALIDARG;
+
+        uint32_t numCubes = (numLayers - pDesc->TextureCubeArray.First2DArrayFace) / 6;
+
+        if (pDesc->TextureCubeArray.NumCubes == ~0u)
+          pDesc->TextureCubeArray.NumCubes = numCubes;
+
+        if (pDesc->TextureCubeArray.NumCubes == 0 || pDesc->TextureCubeArray.NumCubes > numCubes)
+          return E_INVALIDARG;
+      } break;
 
       case D3D11_SRV_DIMENSION_TEXTURE3D:
-        if (pDesc->Texture3D.MipLevels > mipLevels - pDesc->Texture3D.MostDetailedMip)
-          pDesc->Texture3D.MipLevels = mipLevels - pDesc->Texture3D.MostDetailedMip;
+        if (!NormalizeViewRange(pDesc->Texture3D.MostDetailedMip, pDesc->Texture3D.MipLevels, mipLevels))
+          return E_INVALIDARG;
         break;
 
       default:

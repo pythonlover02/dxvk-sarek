@@ -102,6 +102,10 @@ namespace dxvk {
     Rc<hud::Hud>              m_hud;
 
     Com<D3D11Texture2D, false> m_backBuffer;
+
+    std::vector<Com<D3D11Texture2D, false>> m_backBuffers;
+    Rc<DxvkImage>             m_rotateImage;
+    bool                      m_rotate = false;
     DxvkSubmitStatus          m_presentStatus;
 
     std::vector<Rc<DxvkImageView>> m_imageViews;
@@ -126,6 +130,9 @@ namespace dxvk {
             D3D11ImmediateContext*  pContext,
       const vk::PresenterSync&      Sync,
             uint32_t                FrameId);
+
+    void RotateBackBuffers(
+            D3D11ImmediateContext*  pContext);
 
     void SynchronizePresent();
 

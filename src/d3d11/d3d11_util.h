@@ -40,6 +40,29 @@ namespace dxvk {
   VkFormatFeatureFlags GetImageFormatFeatures(
           UINT                      BindFlags);
   
+  /**
+   * \brief Checks whether a format is typeless
+   *
+   * Views of textures need a typed format.
+   */
+  bool IsTypelessFormat(
+          DXGI_FORMAT               Format);
+
+  /**
+   * \brief Resolves and checks a view range
+   *
+   * A count of -1 covers everything from the first index on.
+   * The range must be inside the resource and not be empty.
+   * \param [in] First First mip level, array layer or slice
+   * \param [in,out] Count Number of them
+   * \param [in] Total Number the resource has
+   * \returns Whether the range is valid
+   */
+  bool NormalizeViewRange(
+          UINT                      First,
+          UINT&                     Count,
+          UINT                      Total);
+
   VkFormat GetPackedDepthStencilFormat(
           DXGI_FORMAT               Format);
 

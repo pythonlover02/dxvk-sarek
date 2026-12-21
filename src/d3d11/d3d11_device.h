@@ -431,6 +431,15 @@ namespace dxvk {
             D3D_FEATURE_LEVEL featureLevel);
     
   private:
+
+    bool ValidateStreamOutput(
+      const void*                       pShaderBytecode,
+            SIZE_T                      BytecodeLength,
+      const D3D11_SO_DECLARATION_ENTRY* pSODeclaration,
+            UINT                        NumEntries,
+      const UINT*                       pBufferStrides,
+            UINT                        NumStrides,
+            UINT                        RasterizedStream);
     
     IDXGIObject*                    m_container;
 
