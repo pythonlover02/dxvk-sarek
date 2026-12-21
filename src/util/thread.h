@@ -294,7 +294,7 @@ namespace dxvk {
       auto now = Clock::now();
 
       return (now < time)
-        ? wait_for(lock, now - time)
+        ? wait_for(lock, time - now)
         : std::cv_status::timeout;
     }
 
@@ -304,7 +304,7 @@ namespace dxvk {
         return true;
 
       auto now = Clock::now();
-      return now < time && wait_for(lock, now - time, pred);
+      return now < time && wait_for(lock, time - now, pred);
     }
 
     template<typename Rep, typename Period>
