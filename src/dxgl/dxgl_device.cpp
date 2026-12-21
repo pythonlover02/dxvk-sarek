@@ -13,6 +13,8 @@ namespace dxvk {
     m_queues.graphics.queueHandle = gl::toHandle<VkQueue>(this);
     m_queues.transfer = m_queues.graphics;
 
+    m_options.logUnsupported(m_adapter->features().core.features, "GL: ");
+
     m_bufferAllocator = std::make_unique<GlBufferAllocator>(this, false);
     m_cachedBufferAllocator = std::make_unique<GlBufferAllocator>(this, true);
 

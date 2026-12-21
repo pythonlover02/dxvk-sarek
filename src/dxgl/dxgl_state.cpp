@@ -1513,7 +1513,7 @@ namespace dxvk {
     ::glFrontFace(ccw ? GL_CCW : GL_CW);
 
     if (gl.features.depthClamp) {
-      bool clamp = !rs.depthClipEnable;
+      bool clamp = !rs.depthClipEnable || device->config().depthClamp;
 
       if (clamp != m_applied.depthClampEnabled) {
         if (clamp)
@@ -1832,10 +1832,25 @@ namespace dxvk {
     }
 
     if (dirty.test(GlDirtyFlag::Multisample)) {
-      if (ms.enableAlphaToCoverage)
+      const DxvkOptions& options = device->config();
+
+      if (ms.enableAlphaToCoverage && options.alphaToCoverage)
         ::glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
       else
         ::glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+
+      // Both only change multisampled draws
+      if (options.alphaToOne)
+        ::glEnable(GL_SAMPLE_ALPHA_TO_ONE);
+
+      if (options.sampleShading && gl.features.sampleShading) {
+        if (*options.sampleShading > 0.0f) {
+          ::glEnable(GL_SAMPLE_SHADING);
+          gl.glMinSampleShading(*options.sampleShading);
+        } else {
+          ::glDisable(GL_SAMPLE_SHADING);
+        }
+      }
 
       if (gl.glSampleMaski && gl.mode == gl::Mode::Main) {
         if (ms.sampleMask != 0xFFFFFFFFu) {
