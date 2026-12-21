@@ -959,6 +959,18 @@ namespace dxvk {
     }
   }
 
+  // Rows of the D3D9 surface, block rows for DXT formats
+  inline size_t GetD3D9SurfaceRows(
+        d3d9::IDirect3DSurface9* surface9,
+        const bool isDXTFormat) {
+    d3d9::D3DSURFACE_DESC desc9;
+
+    if (FAILED(surface9->GetDesc(&desc9)))
+      return 0;
+
+    return isDXTFormat ? (desc9.Height + 3) / 4 : desc9.Height;
+  }
+
   template <typename SurfaceType, typename DescType>
   inline void BlitToD3D9Surface(
         d3d9::IDirect3DSurface9* surface9,
@@ -972,9 +984,13 @@ namespace dxvk {
       desc.dwSize = sizeof(DescType);
       HRESULT hr = surface->Lock(NULL, &desc, DDLOCK_READONLY, NULL);
       if (likely(SUCCEEDED(hr))) {
+        // Copy no more than both surfaces hold, the D3D9 surface
+        // may be smaller and its lock ends with its last row
+        const size_t rows = std::min<size_t>(desc.dwHeight, GetD3D9SurfaceRows(surface9, isDXTFormat));
+
         // The lock pitch of a DXT surface represents its entire size, apparently
         if (isDXTFormat) {
-          const size_t size = static_cast<size_t>(desc.lPitch);
+          const size_t size = std::min<size_t>(desc.lPitch, rows * rect9.Pitch);
           memcpy(rect9.pBits, desc.lpSurface, size);
           //Logger::debug("BlitToD3D9Surface: Done blitting DXT surface");
         } else if (desc.lPitch != rect9.Pitch) {
@@ -982,14 +998,14 @@ namespace dxvk {
           uint8_t* data7 = reinterpret_cast<uint8_t*>(desc.lpSurface);
 
           const size_t copyPitch = std::min<size_t>(desc.lPitch, rect9.Pitch);
-          for (uint32_t h = 0; h < desc.dwHeight; h++) {
+          for (uint32_t h = 0; h < rows; h++) {
             memcpy(data9, data7, copyPitch);
             data9 += rect9.Pitch;
             data7 += desc.lPitch;
           }
           //Logger::debug("BlitToD3D9Surface: Done blitting surface row by row");
         } else {
-          const size_t size = static_cast<size_t>(desc.dwHeight * desc.lPitch);
+          const size_t size = rows * static_cast<size_t>(desc.lPitch);
           memcpy(rect9.pBits, desc.lpSurface, size);
           //Logger::debug("BlitToD3D9Surface: Done blitting surface");
         }
@@ -1015,9 +1031,11 @@ namespace dxvk {
       d3d9::D3DLOCKED_RECT rect9;
       HRESULT hr9 = surface9->LockRect(&rect9, NULL, D3DLOCK_READONLY);
       if (likely(SUCCEEDED(hr9))) {
+        const size_t rows = std::min<size_t>(desc.dwHeight, GetD3D9SurfaceRows(surface9, isDXTFormat));
+
         // The lock pitch of a DXT surface represents its entire size, apparently
         if (unlikely(isDXTFormat)) {
-          const size_t size = static_cast<size_t>(desc.lPitch);
+          const size_t size = std::min<size_t>(desc.lPitch, rows * rect9.Pitch);
           memcpy(desc.lpSurface, rect9.pBits, size);
           //Logger::debug("BlitToDDrawSurface: Done blitting DXT surface");
         } else if (desc.lPitch != rect9.Pitch) {
@@ -1025,14 +1043,14 @@ namespace dxvk {
           uint8_t* data9 = reinterpret_cast<uint8_t*>(rect9.pBits);
 
           const size_t copyPitch = std::min<size_t>(desc.lPitch, rect9.Pitch);
-          for (uint32_t h = 0; h < desc.dwHeight; h++) {
+          for (uint32_t h = 0; h < rows; h++) {
             memcpy(data7, data9, copyPitch);
             data7 += desc.lPitch;
             data9 += rect9.Pitch;
           }
           //Logger::debug("BlitToDDrawSurface: Done blitting surface row by row");
         } else {
-          const size_t size = static_cast<size_t>(desc.dwHeight * desc.lPitch);
+          const size_t size = rows * static_cast<size_t>(desc.lPitch);
           memcpy(desc.lpSurface, rect9.pBits, size);
           //Logger::debug("BlitToDDrawSurface: Done blitting surface");
         }
