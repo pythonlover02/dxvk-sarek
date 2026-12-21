@@ -71,13 +71,19 @@ namespace dxvk::vk {
     if (!texture->name())
       return VK_SUCCESS;
 
-    bool vsync = m_info.presentMode == VK_PRESENT_MODE_FIFO_KHR;
+    // Adaptive vsync tears only when a frame is late, like fifo_relaxed
+    int32_t interval = 0;
+
+    if (m_info.presentMode == VK_PRESENT_MODE_FIFO_KHR)
+      interval = 1;
+    else if (m_info.presentMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR)
+      interval = m_device->gl().features.swapControlTear ? -1 : 1;
 
     m_fpsLimiter.delayBeforePresent();
 
     state.presentTexture(texture,
       m_info.imageExtent.width, m_info.imageExtent.height,
-      m_window, vsync ? 1 : 0);
+      m_window, interval);
 
     m_fpsLimiter.delayAfterPresent();
 

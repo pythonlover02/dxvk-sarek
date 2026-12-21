@@ -1,11 +1,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <utility>
 
 #include "dxvk_options.h"
 #include "dxvk_sampler.h"
 
 #include "../util/log/log.h"
+#include "../util/util_env.h"
 
 namespace dxvk {
 
@@ -15,6 +17,22 @@ namespace dxvk {
       float value = config.getOption<float>(option, NAN);
 
       return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+    }
+
+
+    template<typename T, size_t N>
+    std::optional<T> getNamedOption(const Config& config, const char* option, const std::pair<const char*, T> (&names)[N]) {
+      std::string value = Config::toLower(config.getOption<std::string>(option, ""));
+
+      for (const auto& entry : names) {
+        if (value == entry.first)
+          return entry.second;
+      }
+
+      if (!value.empty())
+        Logger::warn(str::format("Unknown value for ", option, ": ", value));
+
+      return std::nullopt;
     }
 
 
@@ -78,6 +96,26 @@ namespace dxvk {
 
     if (sampleShading)
       sampleShading = std::clamp(*sampleShading, 0.0f, 1.0f);
+
+    static const std::pair<const char*, VkPresentModeKHR> presentModes[] = {
+      { "immediate",    VK_PRESENT_MODE_IMMEDIATE_KHR    },
+      { "mailbox",      VK_PRESENT_MODE_MAILBOX_KHR      },
+      { "fifo",         VK_PRESENT_MODE_FIFO_KHR         },
+      { "fifo_relaxed", VK_PRESENT_MODE_FIFO_RELAXED_KHR },
+    };
+
+    static const std::pair<const char*, VkCompositeAlphaFlagBitsKHR> compositeAlphas[] = {
+      { "opaque",          VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR          },
+      { "pre_multiplied",  VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR  },
+      { "post_multiplied", VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR },
+      { "inherit",         VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR         },
+    };
+
+    presentMode     = getNamedOption(config, "dxvk.presentMode", presentModes);
+    swapchainImages = std::max(config.getOption<int32_t>("dxvk.swapchainImages", 0), 0);
+    compositeAlpha  = getNamedOption(config, "dxvk.compositeAlpha", compositeAlphas)
+      .value_or(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+    clipped         = config.getOption<bool>("dxvk.clipped", true);
   }
 
 
@@ -92,6 +130,46 @@ namespace dxvk {
 
     if (depthClamp && !features.depthClamp)
       Logger::warn(str::format(prefix, "Depth clamp is not available, ignoring dxvk.depthClamp"));
+
+#ifdef DXVK_BACKEND_GL
+    // Swap chain details that only exist on Vulkan
+    if (presentMode == VK_PRESENT_MODE_MAILBOX_KHR)
+      Logger::warn("GL: Present mode mailbox is not available on OpenGL, using fifo");
+
+    if (swapchainImages)
+      Logger::warn("GL: Swap chain image count is not available on OpenGL, ignoring dxvk.swapchainImages");
+
+    if (compositeAlpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+      Logger::warn("GL: Composite alpha is not available on OpenGL, ignoring dxvk.compositeAlpha");
+
+    if (!clipped)
+      Logger::warn("GL: Clipping control is not available on OpenGL, ignoring dxvk.clipped");
+
+    if (!deviceFilter.empty() || !env::getEnvVar("DXVK_FILTER_DEVICE_NAME").empty())
+      Logger::warn("GL: Device filter is not available on OpenGL, use DRI_PRIME to pick the GPU");
+#endif
+  }
+
+
+  uint32_t DxvkOptions::overridePresentModes(
+          VkPresentModeKHR*       modes,
+          uint32_t                count) const {
+    if (!presentMode)
+      return count;
+
+    VkPresentModeKHR mode = *presentMode;
+
+#ifdef DXVK_BACKEND_GL
+    // No mailbox on OpenGL, fifo keeps it tear free
+    if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
+      mode = VK_PRESENT_MODE_FIFO_KHR;
+#endif
+
+    for (uint32_t i = count; i > 0; i--)
+      modes[i] = modes[i - 1];
+
+    modes[0] = mode;
+    return count + 1;
   }
 
 

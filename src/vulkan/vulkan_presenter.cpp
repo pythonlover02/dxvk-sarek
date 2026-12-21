@@ -1,3 +1,5 @@
+#include <atomic>
+
 #include "vulkan_presenter.h"
 
 #include "../dxvk/dxvk_format.h"
@@ -166,9 +168,9 @@ namespace dxvk::vk {
     swapInfo.queueFamilyIndexCount  = 0;
     swapInfo.pQueueFamilyIndices    = nullptr;
     swapInfo.preTransform           = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    swapInfo.compositeAlpha         = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    swapInfo.compositeAlpha         = pickCompositeAlpha(caps, desc.compositeAlpha);
     swapInfo.presentMode            = m_info.presentMode;
-    swapInfo.clipped                = VK_TRUE;
+    swapInfo.clipped                = desc.clipped;
     swapInfo.oldSwapchain           = VK_NULL_HANDLE;
 
     if (m_device.features.fullScreenExclusive)
@@ -406,6 +408,37 @@ namespace dxvk::vk {
 
     // Guaranteed to be available
     return VK_PRESENT_MODE_FIFO_KHR;
+  }
+
+
+  VkCompositeAlphaFlagBitsKHR Presenter::pickCompositeAlpha(
+    const VkSurfaceCapabilitiesKHR& caps,
+          VkCompositeAlphaFlagBitsKHR desired) {
+    if (caps.supportedCompositeAlpha & desired)
+      return desired;
+
+    static std::atomic<bool> s_warned = { false };
+
+    if (!s_warned.exchange(true)) {
+      const char* name = "opaque";
+
+      switch (desired) {
+        case VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR:  name = "pre_multiplied";  break;
+        case VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR: name = "post_multiplied"; break;
+        case VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR:         name = "inherit";         break;
+        default: break;
+      }
+
+      Logger::warn(str::format("Presenter: Composite alpha ", name, " is not supported by the surface, using opaque"));
+    }
+
+    // Opaque is not guaranteed either, take whatever the surface offers
+    for (uint32_t bit = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR; bit <= VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR; bit <<= 1) {
+      if (caps.supportedCompositeAlpha & bit)
+        return VkCompositeAlphaFlagBitsKHR(bit);
+    }
+
+    return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
   }
 
 

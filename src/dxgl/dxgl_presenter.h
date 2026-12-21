@@ -27,6 +27,8 @@ namespace dxvk::vk {
     uint32_t            numPresentModes;
     VkPresentModeKHR    presentModes[4];
     VkFullScreenExclusiveEXT fullScreenExclusive;
+    VkCompositeAlphaFlagBitsKHR compositeAlpha;
+    VkBool32            clipped;
   };
 
   struct PresenterInfo {

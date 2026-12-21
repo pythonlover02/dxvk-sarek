@@ -381,6 +381,8 @@ namespace dxvk {
     presenterDesc.numFormats      = PickFormats(m_desc.Format, presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(Vsync, presenterDesc.presentModes);
     presenterDesc.fullScreenExclusive = PickFullscreenMode();
+    presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
+    presenterDesc.clipped         = m_device->config().clipped;
 
     if (m_presenter->recreateSwapChain(presenterDesc) != VK_SUCCESS)
       throw DxvkError("D3D11SwapChain: Failed to recreate swap chain");
@@ -412,6 +414,8 @@ namespace dxvk {
     presenterDesc.numFormats      = PickFormats(m_desc.Format, presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(false, presenterDesc.presentModes);
     presenterDesc.fullScreenExclusive = PickFullscreenMode();
+    presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
+    presenterDesc.clipped         = m_device->config().clipped;
 
     m_presenter = new vk::Presenter(m_window,
       m_device->adapter()->vki(),
@@ -665,14 +669,16 @@ namespace dxvk {
       pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
-    return n;
+    return m_device->config().overridePresentModes(pDstModes, n);
   }
 
 
   uint32_t D3D11SwapChain::PickImageCount(
           UINT                      Preferred) {
     int32_t option = m_parent->GetOptions()->numBackBuffers;
-    return option > 0 ? uint32_t(option) : uint32_t(Preferred);
+    uint32_t count = option > 0 ? uint32_t(option) : uint32_t(Preferred);
+
+    return m_device->config().overrideImageCount(count);
   }
 
 
