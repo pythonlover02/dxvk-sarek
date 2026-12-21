@@ -5,9 +5,9 @@
 
 # DXVK-Sarek
 
-**Vulkan 1.1/1.2 based implementation of D3D3, 5, 6, 7, 8, 9, 10 and 11 for Linux/Wine/Proton.**
+**Vulkan 1.1/1.2 and OpenGL based implementation of D3D3, 5, 6, 7, 8, 9, 10 and 11 for Linux/Wine/Proton.**
 
-This repository exists to support users with Vulkan capable GPUs that don't meet the requirements of current upstream builds. The goal: make sure everyone benefits from the performance of DXVK, even on slightly older hardware. That means creating or backporting QoL patches, fixes, and per-game configurations from the latest versions to the 1.10.x branch and a little more on top.
+This repository exists to support users with Vulkan capable GPUs that don't meet the requirements of current upstream builds, and GPUs without Vulkan through the [OpenGL backend](#opengl-backend). The goal: make sure everyone benefits from the performance of DXVK, even on older hardware. That means creating or backporting QoL patches, fixes, and per-game configurations from the latest versions to the 1.10.x branch and a little more on top.
 
 Most of that works on your GPU by marking Vulkan extensions as optional, even where DXVK needs them, so a missing one shows up as a glitch instead of an error (see [Degraded Features](#degraded-features)). On top of that, DXVK-Sarek is meant for discontinued, legacy and half-baked drivers, so even one that supports everything can have bugs of its own. Sometimes I'll find a workaround and add it, sometimes I won't: I only have a small amount of hardware to test and debug on.
 
@@ -31,6 +31,7 @@ A huge thank-you to the following contributors for their invaluable help:
 - [Proton-Sarek: discontinued](#proton-sarek-discontinued)
 - [ARM, Mobile GPUs & macOS](#arm-mobile-gpus--macos)
 - [Degraded Features](#degraded-features)
+- [OpenGL Backend](#opengl-backend)
 - [How to Use](#how-to-use)
 - [Build Instructions](#build-instructions)
 - [Logs](#logs)
@@ -117,6 +118,16 @@ Extensions that only report info, like `VK_EXT_memory_budget`, are left alone. N
 
 > [!NOTE]
 > A missing extension doesn't mean your driver is broken. Old drivers came out before some of these existed and no update is going to add them.
+
+## OpenGL Backend
+
+For GPUs without a Vulkan driver, or with one too broken to use, where the only option until now was WineD3D. It covers the same APIs as the Vulkan backend, with the same config options and HUD.
+
+It needs OpenGL 3.3, or OpenGL 2.1 for D3D9 and older. It lives in `d3d9_gl.dll`, `dxgi_gl.dll` and `d3d11_gl.dll`, which go in the same folder as the other DLLs.
+
+Vulkan is used if your GPU has it and OpenGL if not. `DXVK_SAREK_BACKEND=vulkan` or `DXVK_SAREK_BACKEND=opengl` forces one. If Vulkan works on your GPU, use Vulkan.
+
+When reporting a bug, send the `_gl` logs too, and run with `DXVK_SAREK_GL_DEBUG=1` so the driver errors end up in them.
 
 ## How to Use
 
@@ -260,6 +271,8 @@ DXVK caches pipeline state by default, so shaders can be recompiled ahead of tim
 
 - `DXVK_STATE_CACHE=0` disables the state cache
 - `DXVK_STATE_CACHE_PATH=/some/directory` specifies a directory for the cache files. Defaults to the current working directory of the application.
+
+The OpenGL backend caches its compiled shaders the same way, in `app.dxgl_cache`.
 
 ## Shader Compilation
 
