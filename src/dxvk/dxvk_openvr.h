@@ -48,7 +48,6 @@ namespace dxvk {
     vr::IVRCompositor*    m_compositor = nullptr;
     HMODULE               m_ovrApi     = nullptr;
 
-    bool m_no_vr;
     bool m_loadedOvrApi      = false;
     bool m_initializedOpenVr = false;
     bool m_initializedInsExt = false;

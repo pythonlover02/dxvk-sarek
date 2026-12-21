@@ -130,6 +130,18 @@ namespace dxvk {
   }
 
 
+  std::string LoaderBackendSelector::deviceFilter() {
+    std::string envValue = env::getEnvVar("DXVK_FILTER_DEVICE_NAME");
+
+    if (!envValue.empty())
+      return envValue;
+
+    Config config = Config::getUserConfig();
+    config.merge(Config::getAppConfig(env::getExePath()));
+    return config.getOption<std::string>("dxvk.deviceFilter", "");
+  }
+
+
   LoaderBackend LoaderBackendSelector::parseBackend(const std::string& str) {
     std::string value = Config::toLower(str);
 
@@ -215,7 +227,7 @@ namespace dxvk {
       if (count)
         enumeratePhysicalDevices(instance, &count, devices.data());
 
-      std::string filter = env::getEnvVar("DXVK_FILTER_DEVICE_NAME");
+      std::string filter = deviceFilter();
 
       for (uint32_t i = 0; i < count; i++) {
         VkPhysicalDeviceProperties properties = { };

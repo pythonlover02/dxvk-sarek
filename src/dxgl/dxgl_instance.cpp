@@ -153,11 +153,7 @@ namespace dxvk {
 
 
   void DxvkInstance::probeAdapter() {
-    // The environment takes precedence over the config file
-    std::string modeName = env::getEnvVar("DXVK_SAREK_GL_MODE");
-
-    if (modeName.empty())
-      modeName = m_config.getOption<std::string>("dxvk.glMode", "");
+    std::string modeName = m_config.getOption<std::string>("dxvk.glMode", "");
 
     gl::Mode forcedMode = gl::Functions::parseMode(modeName);
     GlProbeContext probe(forcedMode);
