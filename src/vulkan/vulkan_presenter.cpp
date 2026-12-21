@@ -21,8 +21,11 @@ namespace dxvk::vk {
       m_device.features.fullScreenExclusive = false;
     }
 
+    // D3D allows windows that Vulkan cannot present to, such as the
+    // desktop window under Wine. Render anyway and present nothing,
+    // like for a minimized window, and try again on every recreation.
     if (createSurface() != VK_SUCCESS)
-      throw DxvkError("Failed to create surface");
+      Logger::warn("Presenter: Failed to create surface, nothing will be presented");
 
     if (recreateSwapChain(desc) != VK_SUCCESS)
       throw DxvkError("Failed to create swap chain");
@@ -112,6 +115,12 @@ namespace dxvk::vk {
     std::vector<VkPresentModeKHR>   modes;
 
     VkResult status;
+
+    if (!m_surface && createSurface() != VK_SUCCESS) {
+      m_info.imageCount = 0;
+      m_info.format     = { VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR };
+      return VK_SUCCESS;
+    }
 
     if ((status = m_vki->vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
         m_device.adapter, m_surface, &caps)) != VK_SUCCESS) {
@@ -448,18 +457,18 @@ namespace dxvk::vk {
       m_vki->instance(),
       &m_surface);
 
-    if (status != VK_SUCCESS)
+    if (status != VK_SUCCESS) {
+      m_surface = VK_NULL_HANDLE;
       return status;
+    }
 
     VkBool32 supportStatus = VK_FALSE;
 
     if ((status = m_vki->vkGetPhysicalDeviceSurfaceSupportKHR(m_device.adapter,
-        m_device.queueFamily, m_surface, &supportStatus)) != VK_SUCCESS)
-      return status;
-
-    if (!supportStatus) {
+        m_device.queueFamily, m_surface, &supportStatus)) != VK_SUCCESS || !supportStatus) {
       m_vki->vkDestroySurfaceKHR(m_vki->instance(), m_surface, nullptr);
-      return VK_ERROR_OUT_OF_HOST_MEMORY; // just abuse this
+      m_surface = VK_NULL_HANDLE;
+      return status != VK_SUCCESS ? status : VK_ERROR_OUT_OF_HOST_MEMORY; // just abuse this
     }
 
     return VK_SUCCESS;
