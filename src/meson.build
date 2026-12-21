@@ -3,6 +3,11 @@ subdir('util')
 subdir('spirv')
 subdir('vulkan')
 subdir('dxvk')
+subdir('loader')
+
+if get_option('enable_gl') and (get_option('enable_d3d9') or get_option('enable_d3d11'))
+  subdir('dxgl')
+endif
 
 if get_option('enable_dxgi')
   if not get_option('enable_d3d11')
