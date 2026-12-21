@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_objects.h"
+#else
+
 #include <mutex>
 #include <vector>
 
@@ -446,3 +450,5 @@ namespace dxvk {
 
   };
 }
+
+#endif

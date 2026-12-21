@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_context.h"
+#else
+
 #include "dxvk_barrier.h"
 #include "dxvk_bind_mask.h"
 #include "dxvk_cmdlist.h"
@@ -1344,3 +1348,5 @@ namespace dxvk {
   };
 
 }
+
+#endif

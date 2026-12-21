@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_swapchain_blitter.h"
+#else
+
 #include "../dxvk/dxvk_device.h"
 #include "../dxvk/dxvk_context.h"
 
@@ -116,3 +120,5 @@ namespace dxvk {
   };
   
 }
+
+#endif

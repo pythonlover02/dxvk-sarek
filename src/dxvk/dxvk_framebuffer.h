@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_objects.h"
+#else
+
 #include "dxvk_image.h"
 #include "dxvk_renderpass.h"
 
@@ -297,3 +301,5 @@ namespace dxvk {
   };
   
 }
+
+#endif
