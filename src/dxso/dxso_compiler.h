@@ -723,6 +723,13 @@ namespace dxvk {
       return m_layout->bitmaskCount != 1;
     }
 
+
+    // Vertex shaders always declare their sampler types
+    bool implicitSamplerTypes() const {
+      return m_programInfo.majorVersion() < 2
+        || (m_moduleInfo.options.forceSamplerTypeSpecConstants
+         && m_programInfo.type() == DxsoProgramType::PixelShader);
+    }
   };
 
 }
