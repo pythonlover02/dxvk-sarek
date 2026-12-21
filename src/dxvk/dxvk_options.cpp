@@ -70,6 +70,28 @@ namespace dxvk {
     minLod      = getFloatOption(config, "dxvk.minLod");
     maxLod      = getFloatOption(config, "dxvk.maxLod");
     clampNegativeLodBias = config.getOption<bool>("dxvk.clampNegativeLodBias", false);
+
+    sampleShading   = getFloatOption(config, "dxvk.sampleShading");
+    alphaToCoverage = config.getOption<bool>("dxvk.alphaToCoverage", true);
+    alphaToOne      = config.getOption<bool>("dxvk.alphaToOne",      false);
+    depthClamp      = config.getOption<bool>("dxvk.depthClamp",      false);
+
+    if (sampleShading)
+      sampleShading = std::clamp(*sampleShading, 0.0f, 1.0f);
+  }
+
+
+  void DxvkOptions::logUnsupported(
+    const VkPhysicalDeviceFeatures& features,
+    const char*                     prefix) const {
+    if (sampleShading && !features.sampleRateShading)
+      Logger::warn(str::format(prefix, "Sample shading is not available, ignoring dxvk.sampleShading"));
+
+    if (alphaToOne && !features.alphaToOne)
+      Logger::warn(str::format(prefix, "Alpha to one is not available, ignoring dxvk.alphaToOne"));
+
+    if (depthClamp && !features.depthClamp)
+      Logger::warn(str::format(prefix, "Depth clamp is not available, ignoring dxvk.depthClamp"));
   }
 
 

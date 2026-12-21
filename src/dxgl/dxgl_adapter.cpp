@@ -211,6 +211,7 @@ namespace dxvk {
     f.shaderStorageImageReadWithoutFormat = gf.imageLoadStore;
     f.robustBufferAccess          = VK_FALSE;
     f.sampleRateShading           = gf.sampleShading;
+    f.alphaToOne                  = VK_TRUE;
     f.depthBounds                 = VK_FALSE;
     f.multiViewport               = gf.viewportArray;
     f.imageCubeArray              = gf.cubeMapArray;

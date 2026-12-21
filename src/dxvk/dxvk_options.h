@@ -94,6 +94,18 @@ namespace dxvk {
     /// Treat negative LOD bias from the game as zero
     bool clampNegativeLodBias = false;
 
+    /// Minimum sample shading rate for multisampled draws, 0 turns it off
+    std::optional<float> sampleShading;
+
+    /// False turns alpha to coverage off
+    bool alphaToCoverage = true;
+
+    /// Forces alpha to one for multisampled draws
+    bool alphaToOne = false;
+
+    /// Clamps depth instead of clipping it
+    bool depthClamp = false;
+
     /**
      * \brief Applies the sampler overrides
      *
@@ -106,6 +118,16 @@ namespace dxvk {
             DxvkSamplerCreateInfo&  info,
       const VkPhysicalDeviceLimits& limits,
             bool                    anisotropySupported) const;
+
+    /**
+     * \brief Logs settings the device cannot do
+     *
+     * \param [in] features Enabled device features
+     * \param [in] prefix Log prefix of the backend
+     */
+    void logUnsupported(
+      const VkPhysicalDeviceFeatures& features,
+      const char*                     prefix) const;
   };
 
 }

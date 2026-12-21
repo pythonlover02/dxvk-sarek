@@ -2146,6 +2146,7 @@ namespace dxvk {
       enabled.core.features.fillModeNonSolid                      = supported.core.features.fillModeNonSolid;
       enabled.core.features.pipelineStatisticsQuery               = supported.core.features.pipelineStatisticsQuery;
       enabled.core.features.sampleRateShading                     = supported.core.features.sampleRateShading;
+      enabled.core.features.alphaToOne                            = supported.core.features.alphaToOne;
       enabled.core.features.samplerAnisotropy                     = supported.core.features.samplerAnisotropy;
       enabled.core.features.shaderClipDistance                    = supported.core.features.shaderClipDistance;
       enabled.core.features.shaderCullDistance                    = supported.core.features.shaderCullDistance;
