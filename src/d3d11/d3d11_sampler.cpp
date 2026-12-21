@@ -52,7 +52,13 @@ namespace dxvk {
       info.maxAnisotropy = float(samplerAnisotropyOption);
     }
 
-    m_sampler = device->GetDXVKDevice()->createSampler(info);
+    const auto& dxvkDevice = device->GetDXVKDevice();
+
+    dxvkDevice->config().overrideSampler(info,
+      dxvkDevice->properties().core.properties.limits,
+      dxvkDevice->features().core.features.samplerAnisotropy);
+
+    m_sampler = dxvkDevice->createSampler(info);
   }
 
 

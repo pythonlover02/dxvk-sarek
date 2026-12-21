@@ -6543,6 +6543,10 @@ namespace dxvk {
 
       DecodeD3DCOLOR(cKey.BorderColor, info.borderColor.float32);
 
+      m_dxvkDevice->config().overrideSampler(info,
+        m_dxvkDevice->properties().core.properties.limits,
+        m_dxvkDevice->features().core.features.samplerAnisotropy);
+
       if (!m_dxvkDevice->features().extCustomBorderColor.customBorderColorWithoutFormat) {
         // HACK: Let's get OPAQUE_WHITE border color over
         // TRANSPARENT_BLACK if the border RGB is white.
