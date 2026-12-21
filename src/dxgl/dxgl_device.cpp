@@ -15,6 +15,9 @@ namespace dxvk {
 
     m_options.logUnsupported(m_adapter->features().core.features, "GL: ");
 
+    if (m_options.presentMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR && !gl().features.swapControlTear)
+      Logger::warn("GL: Present mode fifo_relaxed needs WGL_EXT_swap_control_tear, using fifo");
+
     m_bufferAllocator = std::make_unique<GlBufferAllocator>(this, false);
     m_cachedBufferAllocator = std::make_unique<GlBufferAllocator>(this, true);
 

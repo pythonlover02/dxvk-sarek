@@ -284,6 +284,7 @@ namespace dxvk::gl {
     bool textureStorageMultisample = false;
     bool stencilTexturing       = false;
     bool mirrorClampToEdge      = false;
+    bool swapControlTear        = false;
     /// Texture handles, for stages that sample more textures than units
     bool bindlessTexture        = false;
     /// Signed normalized formats work as render targets, and blend

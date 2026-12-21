@@ -106,6 +106,16 @@ namespace dxvk {
     /// Clamps depth instead of clipping it
     bool depthClamp = false;
 
+    /// Present mode tried before the ones the game asks for
+    std::optional<VkPresentModeKHR> presentMode;
+
+    /// Swap chain image count, 0 keeps what the game asks for
+    int32_t swapchainImages = 0;
+
+    /// Swap chain composite alpha and clipping
+    VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    bool clipped = true;
+
     /**
      * \brief Applies the sampler overrides
      *
@@ -128,6 +138,30 @@ namespace dxvk {
     void logUnsupported(
       const VkPhysicalDeviceFeatures& features,
       const char*                     prefix) const;
+
+    /**
+     * \brief Puts the forced present mode first
+     *
+     * The modes of the game stay as fallbacks in case
+     * the surface does not support the forced one.
+     * \param [in,out] modes Present modes, room for one more
+     * \param [in] count Number of present modes
+     * \returns New number of present modes
+     */
+    uint32_t overridePresentModes(
+            VkPresentModeKHR*       modes,
+            uint32_t                count) const;
+
+    /**
+     * \brief Applies the swap chain image count
+     *
+     * \param [in] count Image count of the game
+     * \returns Image count to use
+     */
+    uint32_t overrideImageCount(
+            uint32_t                count) const {
+      return swapchainImages > 0 ? uint32_t(swapchainImages) : count;
+    }
   };
 
 }

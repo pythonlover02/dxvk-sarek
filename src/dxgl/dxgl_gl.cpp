@@ -250,6 +250,12 @@ namespace dxvk::gl {
     features.mirrorClampToEdge      = has("GL_ARB_texture_mirror_clamp_to_edge", 4, 4)
                                    || hasExtension("GL_EXT_texture_mirror_clamp")
                                    || hasExtension("GL_ATI_texture_mirror_once");
+
+    // Adaptive vsync, needed for fifo_relaxed
+    const char* wglExtensions = wglGetExtensionsStringARB
+      ? wglGetExtensionsStringARB(::wglGetCurrentDC()) : nullptr;
+    features.swapControlTear        = wglSwapIntervalEXT && wglExtensions
+                                   && std::strstr(wglExtensions, "WGL_EXT_swap_control_tear");
   }
 
 
