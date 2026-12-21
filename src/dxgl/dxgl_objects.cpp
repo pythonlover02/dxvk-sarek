@@ -23,7 +23,7 @@ namespace dxvk {
       case VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT:      return GL_MIRRORED_REPEAT;
       case VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE:        return GL_CLAMP_TO_EDGE;
       case VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER:      return GL_CLAMP_TO_BORDER;
-      case VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE:
+      case VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE: {
         if (gl.features.mirrorClampToEdge)
           return GL_MIRROR_CLAMP_TO_EDGE_EXT;
 
@@ -34,6 +34,7 @@ namespace dxvk {
           Logger::warn("GL: Mirror clamp to edge unsupported, using mirrored repeat");
 
         return GL_MIRRORED_REPEAT;
+      }
       default:                                           return GL_REPEAT;
     }
   }
