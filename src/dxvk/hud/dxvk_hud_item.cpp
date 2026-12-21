@@ -133,6 +133,14 @@ namespace dxvk::hud {
     // device line carries the same warning the log emits at startup.
     if (DxvkAdapter::hasDegradedFeatures(device->features()))
       m_deviceName += " [DEGRADED]";
+#ifdef DXVK_BACKEND_GL
+    const auto& gl = device->adapter()->glInfo();
+
+    m_driverVer = str::format("Driver: ", gl.version);
+    m_vulkanVer = str::format("OpenGL: ",
+      gl.versionMajor, ".", gl.versionMinor,
+      " (", gl::Functions::modeName(gl.mode), ")");
+#else
     m_driverVer = str::format("Driver: ",
       VK_VERSION_MAJOR(props.driverVersion), ".",
       VK_VERSION_MINOR(props.driverVersion), ".",
@@ -141,6 +149,7 @@ namespace dxvk::hud {
       VK_VERSION_MAJOR(props.apiVersion), ".",
       VK_VERSION_MINOR(props.apiVersion), ".",
       VK_VERSION_PATCH(props.apiVersion));
+#endif
   }
 
 
