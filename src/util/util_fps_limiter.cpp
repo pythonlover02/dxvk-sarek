@@ -2,7 +2,6 @@
 #include <thread>
 
 #include "thread.h"
-#include "util_env.h"
 #include "util_fps_limiter.h"
 #include "util_string.h"
 
@@ -12,63 +11,69 @@ namespace dxvk {
 
   namespace {
 
-    // Wait budgets in 100 ns units, matching NtTimerDuration's period. The
-    // slice step bounds how long any single sleep call may run, so one
-    // mispredicted sleep costs at most a step rather than the rest of the
-    // frame.
+    // Wait margins in 100 ns units, the period of NtTimerDuration
+    constexpr int64_t SpinMarginTicks  = 5000;   // 0.5 ms
     constexpr int64_t SliceMarginTicks = 1500;   // 0.15 ms
     constexpr int64_t SliceStepTicks   = 10000;  // 1 ms
 
-    FpsLimitPacing pacing_from_env(FpsLimitPacing fallback) {
-      const std::string name = env::getEnvVar("DXVK_FRAME_RATE_PACING");
+    // The peak frame time decays by a quarter per frame, a single frame
+    // counts for at most four intervals, and dynamic cadence moves in
+    // quarters of the target interval.
+    constexpr int64_t PaceWindow     = 4;
+    constexpr int64_t PaceSpikeLimit = 4;
+    constexpr int64_t PaceSteps      = 4;
 
-      if (name == "precise")
-        return FpsLimitPacing::Precise;
+    template<typename T, size_t N>
+    T parseName(const std::string& name, const char* option, const std::pair<const char*, T> (&names)[N], T fallback) {
+      if (name.empty())
+        return fallback;
 
-      if (name == "sleep")
-        return FpsLimitPacing::Sleep;
+      for (const auto& entry : names) {
+        if (name == entry.first)
+          return entry.second;
+      }
 
-      if (name == "sliced")
-        return FpsLimitPacing::Sliced;
-
-      if (name == "spin")
-        return FpsLimitPacing::Spin;
-
-      return fallback;
-    }
-
-    FpsLimitMethod method_from_env(FpsLimitMethod fallback) {
-      const std::string name = env::getEnvVar("DXVK_FRAME_RATE_METHOD");
-
-      if (name == "deviation")
-        return FpsLimitMethod::Deviation;
-
-      if (name == "timeline")
-        return FpsLimitMethod::Timeline;
-
-      if (name == "reactive")
-        return FpsLimitMethod::Reactive;
-
+      Logger::warn(str::format("Unknown value for ", option, ": ", name));
       return fallback;
     }
 
   }
 
 
+  FpsLimitOptions FpsLimitOptions::parse(
+    const std::string&  method,
+    const std::string&  cadence,
+    const std::string&  wait) {
+    static const std::pair<const char*, FpsLimitMethod> methods[] = {
+      { "early",     FpsLimitMethod::Early     },
+      { "late",      FpsLimitMethod::Late      },
+      { "reactive",  FpsLimitMethod::Reactive  },
+      { "deviation", FpsLimitMethod::Deviation },
+    };
+
+    static const std::pair<const char*, FpsLimitCadence> cadences[] = {
+      { "fixed",   FpsLimitCadence::Fixed   },
+      { "smooth",  FpsLimitCadence::Smooth  },
+      { "dynamic", FpsLimitCadence::Dynamic },
+    };
+
+    static const std::pair<const char*, FpsLimitWait> waits[] = {
+      { "sleep",   FpsLimitWait::Sleep   },
+      { "sliced",  FpsLimitWait::Sliced  },
+      { "precise", FpsLimitWait::Precise },
+      { "spin",    FpsLimitWait::Spin    },
+    };
+
+    FpsLimitOptions result;
+    result.method  = parseName(method,  "dxvk.frameLimitMethod", methods,  result.method);
+    result.cadence = parseName(cadence, "dxvk.frameCadence",     cadences, result.cadence);
+    result.wait    = parseName(wait,    "dxvk.frameLimitWait",   waits,    result.wait);
+    return result;
+  }
+
+
   FpsLimiter::FpsLimiter() {
-    std::string env = env::getEnvVar("DXVK_FRAME_RATE");
 
-    if (!env.empty()) {
-      try {
-        setTargetFrameRate(std::stod(env));
-        m_envOverride = true;
-      } catch (const std::invalid_argument&) {
-        // no-op
-      }
-    }
-
-    m_pacing = pacing_from_env(m_pacing);
-    m_method = method_from_env(m_method);
   }
 
 
@@ -77,41 +82,60 @@ namespace dxvk {
   }
 
 
-  void FpsLimiter::setTargetFrameRate(double frameRate) {
+  void FpsLimiter::setTargetFrameRate(double frameRate, const FpsLimitOptions& options) {
     std::lock_guard<dxvk::mutex> lock(m_mutex);
 
-    if (!m_envOverride) {
-      // Negative rates are a soft cap (used by the swapchain to align frame pacing
-      // with refresh when SyncInterval > 1); positive rates are a hard cap.
-      m_isSoftLimit = frameRate < 0.0;
-      double absRate = m_isSoftLimit ? -frameRate : frameRate;
+    m_options = options;
 
-      m_targetInterval = absRate > 0.0
-        ? NtTimerDuration(int64_t(double(NtTimerDuration::period::den) / absRate))
-        : NtTimerDuration::zero();
+    // Negative rates are a soft cap (used by the swapchain to align frame pacing
+    // with refresh when SyncInterval > 1); positive rates are a hard cap.
+    m_isSoftLimit = frameRate < 0.0;
+    double absRate = m_isSoftLimit ? -frameRate : frameRate;
 
-      if (isEnabled() && !m_initialized)
-        initialize();
-    }
+    m_targetInterval = absRate > 0.0
+      ? NtTimerDuration(int64_t(double(NtTimerDuration::period::den) / absRate))
+      : NtTimerDuration::zero();
+
+    if (isEnabled() && !m_initialized)
+      initialize();
   }
 
 
-  void FpsLimiter::delay(bool vsyncEnabled) {
+  void FpsLimiter::delayBeforePresent() {
     std::lock_guard<dxvk::mutex> lock(m_mutex);
 
-    if (!isEnabled())
-      return;
+    if (isEnabled() && waitsBeforePresent())
+      this->delay();
+  }
 
-    switch (m_method) {
-      case FpsLimitMethod::Deviation:
-        this->delayDeviation();
-        break;
 
-      case FpsLimitMethod::Timeline:
-      case FpsLimitMethod::Reactive:
-        this->delayTimeline();
-        break;
-    }
+  void FpsLimiter::delayAfterPresent() {
+    std::lock_guard<dxvk::mutex> lock(m_mutex);
+
+    if (isEnabled() && !waitsBeforePresent())
+      this->delay();
+  }
+
+
+  void FpsLimiter::delayFrameStart() {
+    std::lock_guard<dxvk::mutex> lock(m_mutex);
+
+    if (isEnabled())
+      this->delay();
+  }
+
+
+  bool FpsLimiter::waitsBeforePresent() const {
+    return m_options.method == FpsLimitMethod::Early
+        || m_options.method == FpsLimitMethod::Reactive;
+  }
+
+
+  void FpsLimiter::delay() {
+    if (m_options.method == FpsLimitMethod::Deviation)
+      this->delayDeviation();
+    else
+      this->delayTimeline();
   }
 
 
@@ -132,7 +156,7 @@ namespace dxvk {
       // Don't call sleep if the amount of time to sleep is shorter
       // than the time the function calls are likely going to take
       NtTimerDuration sleepDuration = m_targetInterval - m_deviation - frameTime;
-      t1 = sleep(t1, sleepDuration);
+      t1 = this->waitUntil(t1, t1 + sleepDuration);
 
       // Compensate for any sleep inaccuracies in the next frame, and
       // limit cumulative deviation in order to avoid stutter in case we
@@ -148,126 +172,117 @@ namespace dxvk {
 
   void FpsLimiter::delayTimeline() {
     TimePoint now = dxvk::high_resolution_clock::now();
-    TimePoint target = this->nextTarget(now);
+    NtTimerDuration interval = this->pacedInterval(now);
 
-    NtTimerDuration remaining = std::chrono::duration_cast<NtTimerDuration>(target - now);
+    // The timeline only starts over when the target changes, or every frame
+    // for the reactive method. A late frame moves it to now instead of
+    // trying to catch up with a burst of short frames.
+    bool restart = !m_hasTimeline
+                || m_timelineInterval != m_targetInterval
+                || m_options.method == FpsLimitMethod::Reactive;
 
-    m_nextFrame = remaining > NtTimerDuration::zero()
-      ? this->sleep(now, remaining)
-      : now;
+    m_target = restart ? now + interval : std::max(m_target + interval, now);
+    m_timelineInterval = m_targetInterval;
+    m_timelineLast = std::max(now, m_target);
+    m_hasTimeline = true;
 
-    m_hasTarget = true;
-    m_lastFrame = m_nextFrame;
+    this->waitUntil(now, m_target);
   }
 
 
-  FpsLimiter::TimePoint FpsLimiter::nextTarget(TimePoint now) {
-    // A changed target interval restarts the cadence, since a deadline
-    // derived from a different frame rate means nothing.
-    bool restart = !m_hasTarget
-                || m_targetOfLastFrame != m_targetInterval
-                || m_method == FpsLimitMethod::Reactive;
-
-    m_targetOfLastFrame = m_targetInterval;
-
-    if (restart)
-      return now + m_targetInterval;
-
-    // Advance the cadence by exactly one interval. If the frame overran by
-    // a whole interval or more the cadence is unrecoverable, so resynchronise
-    // rather than issue a burst of zero-length waits trying to catch up.
-    auto overshoot = std::chrono::duration_cast<NtTimerDuration>(now - m_nextFrame);
-
-    return overshoot >= m_targetInterval
-      ? now + m_targetInterval
-      : m_nextFrame + m_targetInterval;
-  }
-
-
-  FpsLimiter::TimePoint FpsLimiter::sleep(TimePoint t0, NtTimerDuration duration) {
-    if (duration <= NtTimerDuration::zero())
-      return t0;
-
-    switch (m_pacing) {
-      case FpsLimitPacing::Sleep:   return this->sleepOnce(duration);
-      case FpsLimitPacing::Sliced:  return this->sleepSliced(t0, duration);
-      case FpsLimitPacing::Spin:    return this->spinUntil(t0, duration);
-      case FpsLimitPacing::Precise: return this->sleepPrecise(t0, duration);
+  FpsLimiter::NtTimerDuration FpsLimiter::pacedInterval(TimePoint now) {
+    // Track the slowest recent frame, with a single spike counted
+    // for at most a few intervals and the peak decaying over time
+    if (m_hasTimeline && m_timelineInterval == m_targetInterval) {
+      auto observed = std::min(
+        std::chrono::duration_cast<NtTimerDuration>(now - m_timelineLast),
+        m_targetInterval * PaceSpikeLimit);
+      m_peak = std::max(observed, m_peak * (PaceWindow - 1) / PaceWindow);
+    } else {
+      m_peak = m_targetInterval;
     }
 
-    return this->sleepPrecise(t0, duration);
+    switch (m_options.cadence) {
+      case FpsLimitCadence::Fixed:
+        return m_targetInterval;
+
+      case FpsLimitCadence::Smooth:
+        return std::max(m_targetInterval, m_peak);
+
+      case FpsLimitCadence::Dynamic: {
+        int64_t interval = m_targetInterval.count();
+        int64_t steps = std::max(PaceSteps, (m_peak.count() * PaceSteps + interval - 1) / interval);
+        return NtTimerDuration(interval * steps / PaceSteps);
+      }
+    }
+
+    return m_targetInterval;
+  }
+
+
+  FpsLimiter::TimePoint FpsLimiter::waitUntil(TimePoint t0, TimePoint target) {
+    if (target <= t0)
+      return t0;
+
+    NtTimerDuration spinMargin  = NtTimerDuration(SpinMarginTicks);
+    NtTimerDuration sliceMargin = NtTimerDuration(SliceMarginTicks);
+    NtTimerDuration sliceStep   = NtTimerDuration(SliceStepTicks);
+
+    switch (m_options.wait) {
+      case FpsLimitWait::Sleep:
+        return this->sleepOnce(std::chrono::duration_cast<NtTimerDuration>(target - t0));
+
+      case FpsLimitWait::Sliced: {
+        TimePoint now = t0;
+
+        while (now + sliceMargin < target) {
+          auto remaining = std::chrono::duration_cast<NtTimerDuration>(target - now);
+          now = this->sleepOnce(std::min(remaining - sliceMargin, sliceStep));
+        }
+
+        return this->spinUntil(target);
+      }
+
+      case FpsLimitWait::Precise: {
+        auto remaining = std::chrono::duration_cast<NtTimerDuration>(target - t0);
+
+        if (remaining > spinMargin)
+          this->sleepOnce(remaining - spinMargin);
+
+        return this->spinUntil(target);
+      }
+
+      case FpsLimitWait::Spin:
+        return this->spinUntil(target);
+    }
+
+    return this->spinUntil(target);
   }
 
 
   FpsLimiter::TimePoint FpsLimiter::sleepOnce(NtTimerDuration duration) {
-    if (NtDelayExecution) {
-      LARGE_INTEGER ticks;
-      ticks.QuadPart = -duration.count();
+    if (duration > NtTimerDuration::zero()) {
+      if (NtDelayExecution) {
+        LARGE_INTEGER ticks;
+        ticks.QuadPart = -duration.count();
 
-      NtDelayExecution(FALSE, &ticks);
-    } else {
-      std::this_thread::sleep_for(duration);
+        NtDelayExecution(FALSE, &ticks);
+      } else {
+        std::this_thread::sleep_for(duration);
+      }
     }
 
     return dxvk::high_resolution_clock::now();
   }
 
 
-  FpsLimiter::TimePoint FpsLimiter::spinUntil(TimePoint t0, NtTimerDuration duration) {
-    NtTimerDuration remaining = duration;
-    TimePoint t1 = t0;
+  FpsLimiter::TimePoint FpsLimiter::spinUntil(TimePoint target) {
+    TimePoint now = dxvk::high_resolution_clock::now();
 
-    while (remaining > NtTimerDuration::zero()) {
-      t1 = dxvk::high_resolution_clock::now();
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
-    }
+    while (now < target)
+      now = dxvk::high_resolution_clock::now();
 
-    return t1;
-  }
-
-
-  FpsLimiter::TimePoint FpsLimiter::sleepSliced(TimePoint t0, NtTimerDuration duration) {
-    NtTimerDuration margin = NtTimerDuration(SliceMarginTicks);
-    NtTimerDuration step   = NtTimerDuration(SliceStepTicks);
-
-    NtTimerDuration remaining = duration;
-    TimePoint t1 = t0;
-
-    // Sleep in bounded steps and re-measure after each one, so an inaccurate
-    // sleep is corrected within this frame rather than carried into the next.
-    while (remaining > margin) {
-      t1 = this->sleepOnce(std::min(remaining - margin, step));
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
-    }
-
-    return this->spinUntil(t0, remaining);
-  }
-
-
-  FpsLimiter::TimePoint FpsLimiter::sleepPrecise(TimePoint t0, NtTimerDuration duration) {
-    // On wine, we can rely on NtDelayExecution waiting for more or
-    // less exactly the desired amount of time, and we want to avoid
-    // spamming QueryPerformanceCounter for performance reasons.
-    // On Windows, we busy-wait for the last couple of milliseconds
-    // since sleeping is highly inaccurate and inconsistent.
-    NtTimerDuration sleepThreshold = m_sleepThreshold;
-
-    if (m_sleepGranularity != NtTimerDuration::zero())
-      sleepThreshold += duration / 6;
-
-    NtTimerDuration remaining = duration;
-    TimePoint t1 = t0;
-
-    while (remaining > sleepThreshold) {
-      t1 = this->sleepOnce(remaining - sleepThreshold);
-      remaining -= std::chrono::duration_cast<NtTimerDuration>(t1 - t0);
-      t0 = t1;
-    }
-
-    // Busy-wait until we have slept long enough
-    return this->spinUntil(t0, remaining);
+    return now;
   }
 
 
@@ -287,21 +302,12 @@ namespace dxvk {
       // Wine's implementation of these functions is a stub as of 6.10, which is fine
       // since it uses select() in NtDelayExecution. This is only relevant for Windows.
       if (NtQueryTimerResolution && !NtQueryTimerResolution(&min, &max, &cur)) {
-        m_sleepGranularity = NtTimerDuration(cur);
-
-        if (NtSetTimerResolution && !NtSetTimerResolution(max, TRUE, &cur)) {
+        if (NtSetTimerResolution && !NtSetTimerResolution(max, TRUE, &cur))
           Logger::info(str::format("Setting timer interval to ", (double(max) / 10.0), " us"));
-          m_sleepGranularity = NtTimerDuration(max);
-        }
       }
-    } else {
-      // Assume 1ms sleep granularity by default
-      m_sleepGranularity = NtTimerDuration(10000);
     }
 
-    m_sleepThreshold = 4 * m_sleepGranularity;
     m_lastFrame = dxvk::high_resolution_clock::now();
-    m_nextFrame = m_lastFrame;
     m_initialized = true;
   }
 

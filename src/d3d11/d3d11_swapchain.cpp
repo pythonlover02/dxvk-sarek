@@ -323,6 +323,9 @@ namespace dxvk {
     }
 
     SyncFrameLatency();
+
+    if (m_framePacer)
+      m_framePacer->limitFrameStart();
     return S_OK;
   }
 
@@ -549,8 +552,12 @@ namespace dxvk {
   void D3D11SwapChain::CreateHud() {
     m_hud = hud::Hud::createHud(m_device);
 
-    if (m_hud != nullptr)
+    if (m_hud != nullptr) {
       m_hud->addItem<hud::HudClientApiItem>("api", 1, GetApiName());
+
+      if (m_framePacer)
+        m_hud->addItem<hud::HudPacingItem>("pacing", -1, m_device, m_framePacer->stats());
+    }
   }
 
 
@@ -580,7 +587,10 @@ namespace dxvk {
       frameRate = -m_displayRefreshRate / double(SyncInterval);
 
     if (frameRate != m_targetFrameRate) {
-      m_presenter->setFrameRateLimit(frameRate);
+      const FpsLimitOptions& limit = m_device->config().frameLimit;
+      bool paced = m_framePacer && m_framePacer->setFrameRateLimit(frameRate, limit);
+
+      m_presenter->setFrameRateLimit(paced ? 0.0 : frameRate, limit);
       m_targetFrameRate = frameRate;
     }
   }

@@ -7,6 +7,8 @@
 
 #include "../../util/util_time.h"
 
+#include "../framepacer/dxvk_framepacer.h"
+
 #include "dxvk_hud_renderer.h"
 
 namespace dxvk::hud {
@@ -153,6 +155,34 @@ namespace dxvk::hud {
   private:
 
     std::string m_api;
+
+  };
+
+
+  /**
+   * \brief HUD item to display frame pacing
+   */
+  class HudPacingItem : public HudItem {
+
+  public:
+
+    HudPacingItem(const Rc<DxvkDevice>& device, Rc<FramePaceStats> stats);
+
+    ~HudPacingItem();
+
+    void update(dxvk::high_resolution_clock::time_point time);
+
+    HudPos render(
+            HudRenderer&      renderer,
+            HudPos            position);
+
+  private:
+
+    Rc<FramePaceStats>  m_stats;
+    FpsLimitOptions     m_options;
+
+    std::string         m_pacing;
+    std::string         m_limit;
 
   };
 

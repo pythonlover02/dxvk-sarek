@@ -911,6 +911,9 @@ namespace dxvk {
 
     SyncFrameLatency();
 
+    if (m_framePacer)
+      m_framePacer->limitFrameStart();
+
     // Rotate swap chain buffers so that the back
     // buffer at index 0 becomes the front buffer.
     for (uint32_t i = 1; i < m_backBuffers.size(); i++)
@@ -1121,6 +1124,9 @@ namespace dxvk {
     if (m_hud != nullptr) {
       m_hud->addItem<hud::HudClientApiItem>("api", 1, GetApiName());
       m_hud->addItem<hud::HudSamplerCount>("samplers", -1, m_parent);
+
+      if (m_framePacer)
+        m_hud->addItem<hud::HudPacingItem>("pacing", -1, m_device, m_framePacer->stats());
     }
   }
 
@@ -1151,7 +1157,10 @@ namespace dxvk {
       frameRate = -m_displayRefreshRate / double(SyncInterval);
 
     if (frameRate != m_targetFrameRate) {
-      m_presenter->setFrameRateLimit(frameRate);
+      const FpsLimitOptions& limit = m_device->config().frameLimit;
+      bool paced = m_framePacer && m_framePacer->setFrameRateLimit(frameRate, limit);
+
+      m_presenter->setFrameRateLimit(paced ? 0.0 : frameRate, limit);
       m_targetFrameRate = frameRate;
     }
   }

@@ -76,6 +76,8 @@ namespace dxvk::vk {
     info.pImageIndices      = &m_imageIndex;
     info.pResults           = nullptr;
 
+    m_fpsLimiter.delayBeforePresent();
+
     VkResult status = m_vkd->vkQueuePresentKHR(m_device.queue, &info);
 
     if (status != VK_SUCCESS && status != VK_SUBOPTIMAL_KHR)
@@ -92,10 +94,7 @@ namespace dxvk::vk {
       m_swapchain, std::numeric_limits<uint64_t>::max(),
       sync.acquire, VK_NULL_HANDLE, &m_imageIndex);
 
-    bool vsync = m_info.presentMode == VK_PRESENT_MODE_FIFO_KHR
-              || m_info.presentMode == VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-
-    m_fpsLimiter.delay(vsync);
+    m_fpsLimiter.delayAfterPresent();
     return status;
   }
 
@@ -246,8 +245,8 @@ namespace dxvk::vk {
   }
 
 
-  void Presenter::setFrameRateLimit(double frameRate) {
-    m_fpsLimiter.setTargetFrameRate(frameRate);
+  void Presenter::setFrameRateLimit(double frameRate, const FpsLimitOptions& options) {
+    m_fpsLimiter.setTargetFrameRate(frameRate, options);
   }
 
 

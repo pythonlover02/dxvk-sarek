@@ -88,7 +88,7 @@ namespace dxvk::vk {
     VkResult recreateSwapChain(
       const PresenterDesc&  desc);
 
-    void setFrameRateLimit(double frameRate);
+    void setFrameRateLimit(double frameRate, const FpsLimitOptions& options);
 
     bool hasSwapChain() const {
       return m_hasSwapChain;

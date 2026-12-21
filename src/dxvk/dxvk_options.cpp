@@ -22,6 +22,11 @@ namespace dxvk {
     framePace        = config.getOption<std::string>("dxvk.framePace", "");
     lowLatencyOffset  = config.getOption<int32_t>     ("dxvk.lowLatencyOffset", 0);
     numShaderCompilerThreads = config.getOption<int32_t>("dxvk.numShaderCompilerThreads", 0);
+
+    frameLimit = FpsLimitOptions::parse(
+      config.getOption<std::string>("dxvk.frameLimitMethod", ""),
+      config.getOption<std::string>("dxvk.frameCadence",     ""),
+      config.getOption<std::string>("dxvk.frameLimitWait",   ""));
   }
 
 }

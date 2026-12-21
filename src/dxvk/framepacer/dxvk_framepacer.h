@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "../../util/sync/sync_signal.h"
+#include "../../util/util_fps_limiter.h"
 #include "../../util/util_time.h"
 
 namespace dxvk {
@@ -20,6 +21,16 @@ namespace dxvk {
     MaxFrameLatency = 0,
     LowLatency      = 1,
     MinLatency      = 2,
+  };
+
+  /**
+   * \brief Pacing state for the HUD
+   */
+  struct FramePaceStats : public RcObject {
+    DxvkFramePace         mode      = DxvkFramePace::MaxFrameLatency;
+    std::atomic<uint32_t> latency   = { 0u };
+    std::atomic<double>   frameRate = { 0.0 };
+    std::atomic<FpsLimitCadence> cadence = { FpsLimitCadence::Fixed };
   };
 
   class FramePacer {
@@ -41,6 +52,19 @@ namespace dxvk {
 
     void endFrame(uint64_t frameId);
 
+    // Low and min latency take the frame limit over and wait at the start
+    // of the frame, so frame latency can stay at 1. Returns false when the
+    // presenter should keep the limit.
+    bool setFrameRateLimit(double frameRate, FpsLimitOptions options);
+
+    void limitFrameStart();
+
+    DxvkFramePace mode() const { return m_mode; }
+
+    const Rc<FramePaceStats>& stats() const { return m_stats; }
+
+    static const char* modeName(DxvkFramePace mode);
+
   private:
 
     void recordFrameDuration(high_resolution_clock::time_point frameStart);
@@ -52,6 +76,10 @@ namespace dxvk {
     std::atomic<int32_t>                              m_avgFrameDurationUs = { 0 };
 
     Rc<sync::CallbackFence> m_signal;
+
+    FpsLimiter              m_limiter;
+
+    Rc<FramePaceStats>      m_stats = new FramePaceStats();
 
   };
 
