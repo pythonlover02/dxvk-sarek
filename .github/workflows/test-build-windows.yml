@@ -49,9 +49,9 @@ jobs:
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force -Path include/GL, include/KHR | Out-Null
-        Invoke-WebRequest -URI https://registry.khronos.org/OpenGL/api/GL/glext.h -OutFile include/GL/glext.h
-        Invoke-WebRequest -URI https://registry.khronos.org/OpenGL/api/GL/wglext.h -OutFile include/GL/wglext.h
-        Invoke-WebRequest -URI https://registry.khronos.org/EGL/api/KHR/khrplatform.h -OutFile include/KHR/khrplatform.h
+        Invoke-WebRequest -URI https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/api/GL/glext.h -OutFile include/GL/glext.h
+        Invoke-WebRequest -URI https://raw.githubusercontent.com/KhronosGroup/OpenGL-Registry/main/api/GL/wglext.h -OutFile include/GL/wglext.h
+        Invoke-WebRequest -URI https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/api/KHR/khrplatform.h -OutFile include/KHR/khrplatform.h
 
     - name: Get version
       id: get-version
