@@ -845,7 +845,7 @@ namespace dxvk {
       DxsoBindingType::Image,
       idx);
 
-    const bool implicit = m_programInfo.majorVersion() < 2 || m_moduleInfo.options.forceSamplerTypeSpecConstants;
+    const bool implicit = implicitSamplerTypes();
 
     if (!implicit) {
       DxsoSamplerType samplerType =
@@ -3144,7 +3144,7 @@ void DxsoCompiler::emitControlFlowGenericLoop(
         SampleImage(texcoordVar, sampler.color[samplerType], false, samplerType, sampler.color[samplerType].boundConst);
     };
 
-    if (m_programInfo.majorVersion() >= 2 && !m_moduleInfo.options.forceSamplerTypeSpecConstants) {
+    if (!implicitSamplerTypes()) {
       DxsoSamplerType samplerType =
         SamplerTypeFromTextureType(sampler.type);
 
