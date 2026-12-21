@@ -46,11 +46,21 @@ d3d9_src = [
 
 d3d9_dll = shared_library('d3d9'+dll_ext, d3d9_src, glsl_generator.process(d3d9_shaders), d3d9_res,
   name_prefix         : '',
-  dependencies        : [ dxso_dep, dxvk_dep ],
+  dependencies        : [ dxso_dep, dxvk_dep, loader_dep ],
   include_directories : dxvk_include_path,
   install             : true,
   vs_module_defs      : 'd3d9'+def_spec_ext,
 )
+
+if get_option('enable_gl')
+  d3d9_gl_dll = shared_library('d3d9_gl'+dll_ext, d3d9_src, glsl_generator.process(d3d9_shaders), d3d9_res,
+    name_prefix         : '',
+    dependencies        : [ dxso_gl_dep, dxgl_dep ],
+    include_directories : dxvk_include_path,
+    install             : true,
+    vs_module_defs      : 'd3d9_gl'+def_spec_ext,
+  )
+endif
 
 d3d9_dep = declare_dependency(
   link_with           : [ d3d9_dll ],

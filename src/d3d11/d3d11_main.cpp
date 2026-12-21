@@ -8,8 +8,39 @@
 #include "d3d11_enums.h"
 #include "d3d11_interop.h"
 
+#ifndef DXVK_BACKEND_GL
+#include "../loader/loader_backend.h"
+#endif
+
 namespace dxvk {
+#ifdef DXVK_BACKEND_GL
+  Logger Logger::s_instance("d3d11_gl.log");
+#else
   Logger Logger::s_instance("d3d11.log");
+
+  static LoaderBackend queryDxgiBackend() {
+    HMODULE dxgi = ::LoadLibraryA("dxgi.dll");
+
+    if (!dxgi)
+      return LoaderBackend::Auto;
+
+    using PFN = uint32_t (__stdcall *)();
+    auto proc = reinterpret_cast<PFN>(::GetProcAddress(dxgi, "SarekGetLoaderBackend"));
+
+    // Not our dxgi, decide on our own
+    if (!proc)
+      return LoaderBackend::Auto;
+
+    return LoaderBackend(proc());
+  }
+
+  static LoaderBackendSelector g_backend("d3d11", &queryDxgiBackend);
+
+  template<typename T>
+  T getGlProc(const char* name) {
+    return reinterpret_cast<T>(g_backend.getGlProc(name));
+  }
+#endif
 }
   
 extern "C" {
@@ -220,6 +251,14 @@ extern "C" {
             UINT                SDKVersion,
             ID3D11Device**      ppDevice,
             D3D_FEATURE_LEVEL*  pFeatureLevel) {
+#ifndef DXVK_BACKEND_GL
+    if (dxvk::g_backend.useOpenGL()) {
+      static auto proc = dxvk::getGlProc<decltype(&D3D11CoreCreateDevice)>("D3D11CoreCreateDevice");
+      return proc ? proc(pFactory, pAdapter, DriverType, Software, Flags,
+        pFeatureLevels, FeatureLevels, SDKVersion, ppDevice, pFeatureLevel) : DXGI_ERROR_UNSUPPORTED;
+    }
+#endif
+
     return D3D11InternalCreateDeviceAndSwapChain(
       pAdapter, DriverType, Software, Flags,
       pFeatureLevels, FeatureLevels, SDKVersion,
@@ -239,6 +278,14 @@ extern "C" {
           ID3D11Device**        ppDevice,
           D3D_FEATURE_LEVEL*    pFeatureLevel,
           ID3D11DeviceContext** ppImmediateContext) {
+#ifndef DXVK_BACKEND_GL
+    if (dxvk::g_backend.useOpenGL()) {
+      static auto proc = dxvk::getGlProc<decltype(&D3D11CreateDevice)>("D3D11CreateDevice");
+      return proc ? proc(pAdapter, DriverType, Software, Flags, pFeatureLevels,
+        FeatureLevels, SDKVersion, ppDevice, pFeatureLevel, ppImmediateContext) : DXGI_ERROR_UNSUPPORTED;
+    }
+#endif
+
     return D3D11InternalCreateDeviceAndSwapChain(
       pAdapter, DriverType, Software, Flags,
       pFeatureLevels, FeatureLevels, SDKVersion,
@@ -260,6 +307,14 @@ extern "C" {
           ID3D11Device**        ppDevice,
           D3D_FEATURE_LEVEL*    pFeatureLevel,
           ID3D11DeviceContext** ppImmediateContext) {
+#ifndef DXVK_BACKEND_GL
+    if (dxvk::g_backend.useOpenGL()) {
+      static auto proc = dxvk::getGlProc<decltype(&D3D11CreateDeviceAndSwapChain)>("D3D11CreateDeviceAndSwapChain");
+      return proc ? proc(pAdapter, DriverType, Software, Flags, pFeatureLevels, FeatureLevels,
+        SDKVersion, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext) : DXGI_ERROR_UNSUPPORTED;
+    }
+#endif
+
     return D3D11InternalCreateDeviceAndSwapChain(
       pAdapter, DriverType, Software, Flags,
       pFeatureLevels, FeatureLevels, SDKVersion,
