@@ -1,51 +1,75 @@
 #pragma once
 
+#include <string>
+
 #include "thread.h"
 #include "util_time.h"
 
 namespace dxvk {
 
   /**
-   * \brief Frame pacing mode
+   * \brief Frame limit method
    *
-   * How the limiter waits out the remainder of a frame.
-   *
-   * \li \c Precise sleeps coarsely, then busy-waits the last stretch.
-   *     Most accurate, and keeps a core hot every frame.
-   * \li \c Sleep issues one sleep for the whole remainder. Cheapest, and
-   *     only as accurate as the platform timer.
-   * \li \c Sliced sleeps in bounded steps, re-measuring after each, then
-   *     busy-waits a short final margin.
-   * \li \c Spin busy-waits the entire remainder.
-   *
-   * Where the game is CPU-bound the busy-wait competes with it for a core
-   * it needs, which is why the cheaper modes are worth having even though
-   * they pace less tightly.
+   * \li \c Early waits before the frame is presented, on a timeline that
+   *     only starts over when the target changes.
+   * \li \c Late does the same after the frame is presented.
+   * \li \c Reactive waits before present and measures every interval from
+   *     the frame just presented, never catching up.
+   * \li \c Deviation is the upstream limiter, it carries the sleep error
+   *     over to the next frame and waits after present.
    */
-  enum class FpsLimitPacing : uint32_t {
-    Precise = 0,
-    Sleep   = 1,
-    Sliced  = 2,
+  enum class FpsLimitMethod : uint32_t {
+    Early     = 0,
+    Late      = 1,
+    Reactive  = 2,
+    Deviation = 3,
+  };
+
+  /**
+   * \brief Frame limit cadence
+   *
+   * \li \c Fixed keeps the target interval.
+   * \li \c Smooth stretches the interval to the slowest recent frame.
+   * \li \c Dynamic does the same in quarter steps of the target interval.
+   */
+  enum class FpsLimitCadence : uint32_t {
+    Fixed   = 0,
+    Smooth  = 1,
+    Dynamic = 2,
+  };
+
+  /**
+   * \brief How the limiter waits
+   *
+   * \li \c Sleep issues one sleep for the whole remainder.
+   * \li \c Sliced sleeps in steps of at most 1 ms and spins the last 0.15 ms.
+   * \li \c Precise sleeps until 0.5 ms are left and spins the rest.
+   * \li \c Spin busy-waits the entire remainder.
+   */
+  enum class FpsLimitWait : uint32_t {
+    Sleep   = 0,
+    Sliced  = 1,
+    Precise = 2,
     Spin    = 3,
   };
 
   /**
-   * \brief Frame rate limiter method
-   *
-   * How the deadline for the next frame is derived.
-   *
-   * \li \c Deviation carries a correction term across frames so that
-   *     sleep inaccuracy averages out.
-   * \li \c Timeline holds an absolute cadence, advancing by exactly one
-   *     interval per frame and resynchronising only after a frame that
-   *     overran a whole interval.
-   * \li \c Reactive measures each interval from the frame just presented
-   *     and never tries to catch up.
+   * \brief Frame limiter options
    */
-  enum class FpsLimitMethod : uint32_t {
-    Deviation = 0,
-    Timeline  = 1,
-    Reactive  = 2,
+  struct FpsLimitOptions {
+    FpsLimitMethod  method  = FpsLimitMethod::Early;
+    FpsLimitCadence cadence = FpsLimitCadence::Fixed;
+    FpsLimitWait    wait    = FpsLimitWait::Sleep;
+
+    /**
+     * \brief Reads the options from their names
+     *
+     * Unknown names keep the default and are logged.
+     */
+    static FpsLimitOptions parse(
+      const std::string&  method,
+      const std::string&  cadence,
+      const std::string&  wait);
   };
 
   /**
@@ -66,20 +90,32 @@ namespace dxvk {
     ~FpsLimiter();
 
     /**
-     * \brief Sets target frame rate
+     * \brief Sets target frame rate and options
+     *
+     * Negative rates are a soft limit, which the deviation method only
+     * applies while the game runs faster than that.
      * \param [in] frameRate Target frame rate
+     * \param [in] options Limiter options
      */
-    void setTargetFrameRate(double frameRate);
+    void setTargetFrameRate(double frameRate, const FpsLimitOptions& options);
 
     /**
-     * \brief Stalls calling thread as necessary
-     *
-     * Blocks the calling thread if the limiter is enabled
-     * and the time since the last call to \ref delay is
-     * shorter than the target interval.
-     * \param [in] vsyncEnabled \c true if vsync is enabled
+     * \brief Waits before the frame is presented
      */
-    void delay(bool vsyncEnabled);
+    void delayBeforePresent();
+
+    /**
+     * \brief Waits after the frame is presented
+     */
+    void delayAfterPresent();
+
+    /**
+     * \brief Waits at the start of the next frame
+     *
+     * Used instead of the present hooks when the frame pacer owns the
+     * limit, so the wait happens before the game reads input.
+     */
+    void delayFrameStart();
 
     /**
      * \brief Checks whether the frame rate limiter is enabled
@@ -100,41 +136,40 @@ namespace dxvk {
 
     dxvk::mutex     m_mutex;
 
+    FpsLimitOptions m_options;
+
     NtTimerDuration m_targetInterval = NtTimerDuration::zero();
     bool            m_isSoftLimit    = false;
-    NtTimerDuration m_deviation       = NtTimerDuration::zero();
+    bool            m_initialized    = false;
+
+    // Deviation method
+    NtTimerDuration m_deviation      = NtTimerDuration::zero();
     TimePoint       m_lastFrame;
 
-    bool            m_initialized     = false;
-    bool            m_envOverride     = false;
-
-    NtTimerDuration m_sleepGranularity = NtTimerDuration::zero();
-    NtTimerDuration m_sleepThreshold   = NtTimerDuration::zero();
-
-    FpsLimitPacing  m_pacing = FpsLimitPacing::Precise;
-    FpsLimitMethod  m_method = FpsLimitMethod::Deviation;
-
-    TimePoint       m_nextFrame;
-    bool            m_hasTarget         = false;
-    NtTimerDuration m_targetOfLastFrame = NtTimerDuration::zero();
+    // Timeline methods
+    bool            m_hasTimeline    = false;
+    TimePoint       m_target;
+    TimePoint       m_timelineLast;
+    NtTimerDuration m_timelineInterval = NtTimerDuration::zero();
+    NtTimerDuration m_peak           = NtTimerDuration::zero();
 
     NtDelayExecutionProc NtDelayExecution = nullptr;
+
+    bool waitsBeforePresent() const;
+
+    void delay();
 
     void delayDeviation();
 
     void delayTimeline();
 
-    TimePoint nextTarget(TimePoint now);
+    NtTimerDuration pacedInterval(TimePoint now);
 
-    TimePoint sleep(TimePoint t0, NtTimerDuration duration);
+    TimePoint waitUntil(TimePoint t0, TimePoint target);
 
     TimePoint sleepOnce(NtTimerDuration duration);
 
-    TimePoint sleepPrecise(TimePoint t0, NtTimerDuration duration);
-
-    TimePoint sleepSliced(TimePoint t0, NtTimerDuration duration);
-
-    TimePoint spinUntil(TimePoint t0, NtTimerDuration duration);
+    TimePoint spinUntil(TimePoint target);
 
     void initialize();
 

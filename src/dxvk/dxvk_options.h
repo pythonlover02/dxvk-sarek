@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../util/config/config.h"
+#include "../util/util_fps_limiter.h"
 
 #include "../vulkan/vulkan_loader.h"
 
@@ -73,6 +74,9 @@ namespace dxvk {
 
     /// HUD elements
     std::string hud;
+
+    /// Frame limiter method, cadence and wait
+    FpsLimitOptions frameLimit;
   };
 
 }

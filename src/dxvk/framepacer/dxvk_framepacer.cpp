@@ -86,6 +86,7 @@ namespace dxvk {
   FramePacer::FramePacer(const DxvkOptions& options, uint64_t firstFrameId)
   : m_lowLatencyOffsetUs(clamp_low_latency_offset(options.lowLatencyOffset)) {
     m_mode = parse_frame_pace(options.framePace);
+    m_stats->mode = m_mode;
 
     switch (m_mode) {
       case DxvkFramePace::MaxFrameLatency:
@@ -112,6 +113,8 @@ namespace dxvk {
       case DxvkFramePace::LowLatency:      effectiveLatency = std::min(configuredLatency, MIN_FRAME_LATENCY); break;
       case DxvkFramePace::MinLatency:      effectiveLatency = std::min(configuredLatency, MIN_FRAME_LATENCY); break;
     }
+
+    m_stats->latency.store(effectiveLatency);
 
     return effectiveLatency;
   }
@@ -142,6 +145,38 @@ namespace dxvk {
     // Kept to one call so no pacing logic runs inside the fence own
     // signalling context - the real work happens in recordFrameDuration.
     m_signal->setCallback(frameId, [this, frameStart] () { recordFrameDuration(frameStart); });
+  }
+
+
+  bool FramePacer::setFrameRateLimit(double frameRate, FpsLimitOptions options) {
+    // min-latency waits on a plain timeline
+    if (m_mode == DxvkFramePace::MinLatency)
+      options.cadence = FpsLimitCadence::Fixed;
+
+    m_stats->frameRate.store(frameRate);
+    m_stats->cadence.store(options.cadence);
+
+    if (m_mode == DxvkFramePace::MaxFrameLatency)
+      return false;
+
+    m_limiter.setTargetFrameRate(frameRate, options);
+    return true;
+  }
+
+
+  const char* FramePacer::modeName(DxvkFramePace mode) {
+    switch (mode) {
+      case DxvkFramePace::MaxFrameLatency: return "max-frame-latency";
+      case DxvkFramePace::LowLatency:      return "low-latency";
+      case DxvkFramePace::MinLatency:      return "min-latency";
+    }
+
+    return "unknown";
+  }
+
+
+  void FramePacer::limitFrameStart() {
+    m_limiter.delayFrameStart();
   }
 
 

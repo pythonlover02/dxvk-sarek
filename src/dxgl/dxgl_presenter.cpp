@@ -54,8 +54,8 @@ namespace dxvk::vk {
   }
 
 
-  void Presenter::setFrameRateLimit(double frameRate) {
-    m_fpsLimiter.setTargetFrameRate(frameRate);
+  void Presenter::setFrameRateLimit(double frameRate, const FpsLimitOptions& options) {
+    m_fpsLimiter.setTargetFrameRate(frameRate, options);
   }
 
 
@@ -73,11 +73,13 @@ namespace dxvk::vk {
 
     bool vsync = m_info.presentMode == VK_PRESENT_MODE_FIFO_KHR;
 
-    m_fpsLimiter.delay(vsync);
+    m_fpsLimiter.delayBeforePresent();
 
     state.presentTexture(texture,
       m_info.imageExtent.width, m_info.imageExtent.height,
       m_window, vsync ? 1 : 0);
+
+    m_fpsLimiter.delayAfterPresent();
 
     return VK_SUCCESS;
   }
