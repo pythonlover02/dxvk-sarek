@@ -351,13 +351,15 @@ namespace dxvk {
     DxvkMemory allocateDedicatedMemory(
       const VkMemoryRequirements& req,
             VkMemoryPropertyFlags properties,
-      const void*                 next);
+      const void*                 next,
+            bool                  enforceBudget);
 
     DxvkDeviceMemory allocateDeviceMemory(
             DxvkMemoryType&       type,
             VkDeviceSize          size,
             VkMemoryPropertyFlags properties,
-      const void*                 next);
+      const void*                 next,
+            bool                  enforceBudget);
 
     bool allocateChunkInPool(
             DxvkMemoryType&       type,
