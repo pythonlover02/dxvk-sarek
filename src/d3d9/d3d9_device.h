@@ -784,6 +784,12 @@ namespace dxvk {
 
     void MarkRenderHazards();
 
+    void BindHazardCopies();
+
+    Rc<DxvkImageView> CopyRenderTarget(
+            DxvkContext*        ctx,
+      const Rc<DxvkImageView>&  view);
+
     void UploadManagedTexture(D3D9CommonTexture* pResource);
 
     void UploadManagedTextures(uint32_t mask);
@@ -868,7 +874,7 @@ namespace dxvk {
 
     void BindSampler(DWORD Sampler);
 
-    void BindTexture(DWORD SamplerSampler);
+    void BindTexture(DWORD SamplerSampler, bool HazardCopy = false);
 
     void UnbindTextures(uint32_t mask);
 
@@ -1274,6 +1280,16 @@ namespace dxvk {
       Rc<DxvkSampler>,
       D3D9SamplerKeyHash,
       D3D9SamplerKeyEq>             m_samplers;
+
+    // Copies of render targets that are sampled while bound,
+    // only used on the CS thread
+    std::unordered_map<
+      DxvkImageView*,
+      std::pair<Rc<DxvkImageView>,
+      Rc<DxvkImageView>>>           m_hazardCopies;
+
+    // Samplers that have a render target copy bound
+    uint32_t                        m_hazardCopyMask = 0;
 
     std::unordered_map<
       DWORD,

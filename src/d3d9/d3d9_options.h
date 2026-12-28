@@ -153,6 +153,10 @@ namespace dxvk {
     /// Required on MoltenVK, Metal cannot alias them.
     bool splitSamplerSlots;
 
+    /// Sample a copy of render targets that the same draw renders to.
+    /// Required on MoltenVK, tile based GPUs cannot read them.
+    bool renderTargetHazardCopies;
+
     /// Forces an MSAA level on the swapchain
     int32_t forceSwapchainMSAA;
 

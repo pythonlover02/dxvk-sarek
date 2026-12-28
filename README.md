@@ -76,7 +76,7 @@ DXVK-Sarek includes fixes that allow the project to run on mobile and ARM transl
 
 D3D9 samplers declare several image types at one binding. Metal can't express that, so on MoltenVK nothing gets drawn. `d3d9.splitSamplerSlots` gives each one its own binding: `Auto` turns it on only on MoltenVK, `True` forces it anywhere for testing, `False` brings the black screen back.
 
-I saw this fix in [Gcenx/DXVK-macOS#20](https://github.com/Gcenx/DXVK-macOS/pull/20) and decided to do my own implementation. The original idea is from [@MiloszP](https://github.com/MiloszP), although our work is different, thanks pal.
+I saw these fixes in [Gcenx/DXVK-macOS#20](https://github.com/Gcenx/DXVK-macOS/pull/20) and [Gcenx/DXVK-macOS#21](https://github.com/Gcenx/DXVK-macOS/pull/21) and decided to do my own implementation. The original ideas are from [@MiloszP](https://github.com/MiloszP) and [@alexhohn](https://github.com/alexhohn), although my version is different and way less invasive, it only changes anything on MoltenVK, thanks pals.
 
 Wine also has to get Vulkan output on screen on macOS. If the game runs but the window stays black with no shader errors in the log, check your Wine build first.
 

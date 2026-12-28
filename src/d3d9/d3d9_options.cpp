@@ -113,6 +113,10 @@ namespace dxvk {
                            && adapter->matchesDriver(VK_DRIVER_ID_MOLTENVK);
     applyTristate(this->splitSamplerSlots, config.getOption<Tristate>("d3d9.splitSamplerSlots", Tristate::Auto));
 
+    this->renderTargetHazardCopies = adapter != nullptr
+                                  && adapter->matchesDriver(VK_DRIVER_ID_MOLTENVK);
+    applyTristate(this->renderTargetHazardCopies, config.getOption<Tristate>("d3d9.renderTargetHazardCopies", Tristate::Auto));
+
     std::string floatEmulation = Config::toLower(config.getOption<std::string>("d3d9.floatEmulation", "auto"));
     if (floatEmulation == "strict") {
       d3d9FloatEmulation = D3D9FloatEmulation::Strict;

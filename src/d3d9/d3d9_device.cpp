@@ -5871,6 +5871,78 @@ namespace dxvk {
   }
 
 
+  void D3D9DeviceEx::BindHazardCopies() {
+    const uint32_t samplerMask = m_psShaderMasks.samplerMask & m_activeRTTextures;
+
+    for (uint32_t rtIdx : bit::BitMask(m_activeHazardsRT)) {
+      IDirect3DBaseTexture9* rtBase = m_state.renderTargets[rtIdx]->GetBaseTexture();
+
+      for (uint32_t samplerIdx : bit::BitMask(samplerMask & ~m_hazardCopyMask)) {
+        if (m_state.textures[samplerIdx] == rtBase) {
+          BindTexture(samplerIdx, true);
+          m_hazardCopyMask |= 1u << samplerIdx;
+        }
+      }
+    }
+  }
+
+
+  Rc<DxvkImageView> D3D9DeviceEx::CopyRenderTarget(
+          DxvkContext*        ctx,
+    const Rc<DxvkImageView>&  view) {
+    auto entry = m_hazardCopies.find(view.ptr());
+
+    if (entry == m_hazardCopies.end()) {
+      // Do not keep old render targets alive forever
+      if (m_hazardCopies.size() >= 64)
+        m_hazardCopies.clear();
+
+      DxvkImageCreateInfo info = view->image()->info();
+      info.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+      info.stages        = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+      info.access        = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+      info.tiling        = VK_IMAGE_TILING_OPTIMAL;
+      info.layout        = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+      info.shared        = VK_FALSE;
+      info.sharing       = DxvkSharedHandleInfo();
+
+      Rc<DxvkImageView> copy;
+
+      try {
+        copy = m_dxvkDevice->createImageView(
+          m_dxvkDevice->createImage(info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
+          view->info());
+      } catch (const DxvkError& e) {
+        Logger::err(str::format("D3D9: Failed to create render target copy: ", e.message()));
+      }
+
+      entry = m_hazardCopies.emplace(view.ptr(), std::make_pair(view, copy)).first;
+    }
+
+    const Rc<DxvkImageView>& copy = entry->second.second;
+
+    if (copy == nullptr)
+      return view;
+
+    // The draw may have changed the render target, so copy it every time
+    const DxvkImageViewCreateInfo& viewInfo = view->info();
+
+    for (uint32_t i = 0; i < viewInfo.numLevels; i++) {
+      VkImageSubresourceLayers layers = {
+        viewInfo.aspect, viewInfo.minLevel + i,
+        viewInfo.minLayer, viewInfo.numLayers };
+
+      ctx->copyImage(
+        copy->image(), layers, VkOffset3D { 0, 0, 0 },
+        view->image(), layers, VkOffset3D { 0, 0, 0 },
+        view->image()->mipLevelExtent(viewInfo.minLevel + i));
+    }
+
+    return copy;
+  }
+
+
   void D3D9DeviceEx::UploadManagedTexture(D3D9CommonTexture* pResource) {
     for (uint32_t subresource = 0; subresource < pResource->CountSubresources(); subresource++) {
       if (!pResource->NeedsUpload(subresource) || pResource->GetBuffer(subresource) == nullptr)
@@ -6521,7 +6593,7 @@ namespace dxvk {
   }
 
 
-  void D3D9DeviceEx::BindTexture(DWORD StateSampler) {
+  void D3D9DeviceEx::BindTexture(DWORD StateSampler, bool HazardCopy) {
     auto shaderSampler = RemapStateSamplerShader(StateSampler);
 
     const bool srgb =
@@ -6540,17 +6612,22 @@ namespace dxvk {
       slotCount = SamplerSlotVariants;
     }
 
-    EmitCs([
+    EmitCs([this,
       cStage     = shaderSampler.first,
       cIndex     = uint32_t(shaderSampler.second),
       cVariant   = variant,
       cCount     = slotCount,
+      cCopy      = HazardCopy,
       cImageView = commonTex->GetSampleView(srgb)
     ](DxvkContext* ctx) {
+      Rc<DxvkImageView> view = cCopy && cImageView != nullptr
+        ? CopyRenderTarget(ctx, cImageView)
+        : cImageView;
+
       for (uint32_t i = 0; i < cCount; i++) {
         if (i != SamplerSlotSampler) {
           ctx->bindResourceView(computeSamplerSlotId(cStage, cIndex, i),
-            i == cVariant ? cImageView : nullptr, nullptr);
+            i == cVariant ? view : nullptr, nullptr);
         }
       }
     });
@@ -6626,7 +6703,8 @@ namespace dxvk {
 
 
   void D3D9DeviceEx::PrepareDraw(D3DPRIMITIVETYPE PrimitiveType) {
-    if (unlikely(m_activeHazardsRT != 0)) {
+    // With copies the draw never reads the render target itself
+    if (unlikely(m_activeHazardsRT != 0) && !m_d3d9Options.renderTargetHazardCopies) {
       EmitCs([](DxvkContext* ctx) {
         ctx->emitRenderTargetReadbackBarrier();
       });
@@ -6673,9 +6751,16 @@ namespace dxvk {
     if (activeDirtySamplers)
       UndirtySamplers(activeDirtySamplers);
 
+    // Put the real textures back where the last draw had copies
+    m_dirtyTextures |= m_hazardCopyMask;
+    m_hazardCopyMask = 0;
+
     const uint32_t usedDirtyTextures = m_dirtyTextures & usedSamplerMask;
     if (usedDirtyTextures)
       UndirtyTextures(usedDirtyTextures);
+
+    if (unlikely(m_activeHazardsRT != 0) && m_d3d9Options.renderTargetHazardCopies)
+      BindHazardCopies();
 
     if (m_flags.test(D3D9DeviceFlag::DirtyBlendState))
       BindBlendState();
@@ -7847,6 +7932,15 @@ namespace dxvk {
 
     m_dirtyTextures = 0;
     m_depthTextures = 0;
+
+    // Render target copies would keep the old targets alive
+    if (m_d3d9Options.renderTargetHazardCopies) {
+      m_hazardCopyMask = 0;
+
+      EmitCs([this] (DxvkContext* ctx) {
+        m_hazardCopies.clear();
+      });
+    }
 
     auto& ss = m_state.samplerStates;
     for (uint32_t i = 0; i < ss.size(); i++) {
