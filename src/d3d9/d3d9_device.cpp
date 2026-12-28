@@ -1270,8 +1270,13 @@ namespace dxvk {
       return D3DERR_INVALIDCALL;
 
     D3D9CommonTexture* dstTextureInfo = dst->GetCommonTexture();
+    const D3D9_COMMON_TEXTURE_DESC* desc = dstTextureInfo->Desc();
 
-    if (unlikely(dstTextureInfo->Desc()->Pool != D3DPOOL_DEFAULT))
+    if (unlikely(desc->Pool != D3DPOOL_DEFAULT))
+      return D3DERR_INVALIDCALL;
+
+    // Depth formats cannot be filled
+    if (unlikely(IsDepthStencilFormat(desc->Format)))
       return D3DERR_INVALIDCALL;
 
     VkExtent3D mipExtent = dstTextureInfo->GetExtentMip(dst->GetSubresource());
