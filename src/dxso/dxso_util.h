@@ -57,6 +57,16 @@ namespace dxvk {
   // depth compared. Variant 0 keeps the regular slot, the rest follow SWVP.
   constexpr uint32_t SamplerSlotVariants = 6;
 
+  // 3D textures are never depth compared, so that slot holds the separate
+  // sampler, which keeps Metal within its limit of 16 samplers per stage
+  constexpr uint32_t SamplerSlotSampler = 4;
+
+  constexpr uint32_t computeSamplerVariant(
+          uint32_t        textureType,
+          bool            depth) {
+    return textureType + (depth && textureType != 1u ? 3u : 0u);
+  }
+
   constexpr uint32_t computeSamplerSlotId(
         DxsoProgramType shaderStage,
         uint32_t        samplerIndex,

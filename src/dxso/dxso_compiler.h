@@ -107,6 +107,9 @@ namespace dxvk {
 
     uint32_t imageTypeId = 0;
 
+    /// Separate sampler, only used with split sampler slots
+    uint32_t samplerVarId = 0;
+
     uint32_t boundConst = 0;
   };
 

@@ -764,7 +764,31 @@ namespace dxvk {
 
     VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_MAX_ENUM;
 
-    auto DclSampler = [this, &viewType](
+    // With split slots all image variants share one separate sampler
+    uint32_t samplerVarId = 0;
+
+    if (m_moduleInfo.options.splitSamplerSlots) {
+      const uint32_t samplerSlot = computeSamplerSlotId(
+        m_programInfo.type(), idx, SamplerSlotSampler);
+
+      samplerVarId = m_module.newVar(
+        m_module.defPointerType(m_module.defSamplerType(),
+          spv::StorageClassUniformConstant),
+        spv::StorageClassUniformConstant);
+
+      m_module.setDebugName(samplerVarId, str::format("s", idx, "_sampler").c_str());
+      m_module.decorateDescriptorSet(samplerVarId, 0);
+      m_module.decorateBinding      (samplerVarId, samplerSlot);
+
+      DxvkResourceSlot resource;
+      resource.slot   = samplerSlot;
+      resource.type   = VK_DESCRIPTOR_TYPE_SAMPLER;
+      resource.view   = VK_IMAGE_VIEW_TYPE_MAX_ENUM;
+      resource.access = 0;
+      m_resourceSlots.push_back(resource);
+    }
+
+    auto DclSampler = [this, &viewType, samplerVarId](
       uint32_t        idx,
       uint32_t        bindingId,
       DxsoSamplerType type,
@@ -772,7 +796,7 @@ namespace dxvk {
       bool            implicit) {
       if (m_moduleInfo.options.splitSamplerSlots)
         bindingId = computeSamplerSlotId(m_programInfo.type(), idx,
-          uint32_t(type) + (depth ? uint32_t(SamplerTypeCount) : 0u));
+          computeSamplerVariant(uint32_t(type), depth));
 
       // Setup our combines sampler.
       DxsoSamplerInfo& sampler = !depth
@@ -812,10 +836,12 @@ namespace dxvk {
         spv::ImageFormatUnknown);
 
       sampler.typeId = m_module.defSampledImageType(sampler.imageTypeId);
+      sampler.samplerVarId = samplerVarId;
 
       sampler.varId = m_module.newVar(
         m_module.defPointerType(
-          sampler.typeId, spv::StorageClassUniformConstant),
+          samplerVarId ? sampler.imageTypeId : sampler.typeId,
+          spv::StorageClassUniformConstant),
         spv::StorageClassUniformConstant);
 
       std::string name = str::format("s", idx, suffix, depth ? "_shadow" : "");
@@ -827,7 +853,7 @@ namespace dxvk {
       if (m_moduleInfo.options.splitSamplerSlots) {
         DxvkResourceSlot resource;
         resource.slot   = bindingId;
-        resource.type   = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        resource.type   = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         resource.view   = viewType;
         resource.access = VK_ACCESS_SHADER_READ_BIT;
         m_resourceSlots.push_back(resource);
@@ -3336,7 +3362,11 @@ void DxsoCompiler::emitControlFlowGenericLoop(
        (operands.flags & spv::ImageOperandsLodMask)
     || (operands.flags & spv::ImageOperandsGradMask);
 
-    const uint32_t sampledImage = m_module.opLoad(samplerInfo.typeId, samplerInfo.varId);
+    const uint32_t sampledImage = samplerInfo.samplerVarId
+      ? m_module.opSampledImage(samplerInfo.typeId,
+          m_module.opLoad(samplerInfo.imageTypeId, samplerInfo.varId),
+          m_module.opLoad(m_module.defSamplerType(), samplerInfo.samplerVarId))
+      : m_module.opLoad(samplerInfo.typeId, samplerInfo.varId);
 
     uint32_t val;
 

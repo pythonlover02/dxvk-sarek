@@ -6454,18 +6454,17 @@ namespace dxvk {
 
     auto samplerInfo = RemapStateSamplerShader(Sampler);
 
-    const uint32_t slotCount = m_d3d9Options.splitSamplerSlots ? SamplerSlotVariants : 1u;
+    // Split slots keep the sampler in a slot of its own
+    const uint32_t slot = computeSamplerSlotId(samplerInfo.first, uint32_t(samplerInfo.second),
+      m_d3d9Options.splitSamplerSlots ? SamplerSlotSampler : 0u);
 
     EmitCs([this,
-      cStage = samplerInfo.first,
-      cIndex = uint32_t(samplerInfo.second),
-      cCount = slotCount,
-      cKey   = key
+      cSlot = slot,
+      cKey  = key
     ] (DxvkContext* ctx) {
       auto pair = m_samplers.find(cKey);
       if (pair != m_samplers.end()) {
-        for (uint32_t i = 0; i < cCount; i++)
-          ctx->bindResourceSampler(computeSamplerSlotId(cStage, cIndex, i), pair->second);
+        ctx->bindResourceSampler(cSlot, pair->second);
         return;
       }
 
@@ -6511,8 +6510,7 @@ namespace dxvk {
 
         m_samplers.insert(std::make_pair(cKey, sampler));
 
-        for (uint32_t i = 0; i < cCount; i++)
-          ctx->bindResourceSampler(computeSamplerSlotId(cStage, cIndex, i), sampler);
+        ctx->bindResourceSampler(cSlot, sampler);
 
         m_samplerCount++;
       }
@@ -6538,7 +6536,7 @@ namespace dxvk {
     uint32_t slotCount = 1u;
 
     if (m_d3d9Options.splitSamplerSlots) {
-      variant   = uint32_t(commonTex->GetType() - D3DRTYPE_TEXTURE) + (commonTex->IsShadow() ? 3u : 0u);
+      variant   = computeSamplerVariant(uint32_t(commonTex->GetType() - D3DRTYPE_TEXTURE), commonTex->IsShadow());
       slotCount = SamplerSlotVariants;
     }
 
@@ -6550,8 +6548,10 @@ namespace dxvk {
       cImageView = commonTex->GetSampleView(srgb)
     ](DxvkContext* ctx) {
       for (uint32_t i = 0; i < cCount; i++) {
-        ctx->bindResourceView(computeSamplerSlotId(cStage, cIndex, i),
-          i == cVariant ? cImageView : nullptr, nullptr);
+        if (i != SamplerSlotSampler) {
+          ctx->bindResourceView(computeSamplerSlotId(cStage, cIndex, i),
+            i == cVariant ? cImageView : nullptr, nullptr);
+        }
       }
     });
   }
@@ -6566,8 +6566,10 @@ namespace dxvk {
         auto shaderSampler = RemapStateSamplerShader(i);
 
         for (uint32_t j = 0; j < cCount; j++) {
-          ctx->bindResourceView(computeSamplerSlotId(shaderSampler.first,
-            uint32_t(shaderSampler.second), j), nullptr, nullptr);
+          if (j != SamplerSlotSampler) {
+            ctx->bindResourceView(computeSamplerSlotId(shaderSampler.first,
+              uint32_t(shaderSampler.second), j), nullptr, nullptr);
+          }
         }
       }
     });
@@ -7836,8 +7838,10 @@ namespace dxvk {
       for (uint32_t i = 0; i < cSize; i++) {
         auto samplerInfo = RemapStateSamplerShader(DWORD(i));
 
-        for (uint32_t j = 0; j < cCount; j++)
-          ctx->bindResourceView(computeSamplerSlotId(samplerInfo.first, uint32_t(samplerInfo.second), j), nullptr, nullptr);
+        for (uint32_t j = 0; j < cCount; j++) {
+          if (j != SamplerSlotSampler)
+            ctx->bindResourceView(computeSamplerSlotId(samplerInfo.first, uint32_t(samplerInfo.second), j), nullptr, nullptr);
+        }
       }
     });
 
