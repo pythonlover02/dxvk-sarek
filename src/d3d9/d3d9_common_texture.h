@@ -155,6 +155,34 @@ namespace dxvk {
       return m_mappedSlices[Subresource];
     }
 
+    /**
+     * \brief Memory the application passed for a system memory surface
+     *
+     * D3D9Ex lets single level system memory textures and offscreen
+     * plain surfaces live in memory of the application, the shared
+     * handle pointer holds it. Locks return it, the buffer that the
+     * GPU reads and writes is kept in step with it.
+     */
+    void* GetImportedPointer() const {
+      return m_importedPointer;
+    }
+
+    void SetImportedPointer(void* pPointer) {
+      m_importedPointer = pPointer;
+    }
+
+    /**
+     * \brief Row pitch of application memory
+     *
+     * Rows are tightly packed there, unlike in the
+     * buffer where each row is aligned to 4 bytes.
+     */
+    uint32_t GetImportedPointerPitch() const;
+
+    void CopyImportedPointerToBuffer(void* pBuffer) const;
+
+    void CopyBufferToImportedPointer();
+
 
     DxvkBufferSliceHandle DiscardMapSlice(UINT Subresource) {
       DxvkBufferSliceHandle handle = m_buffers[Subresource]->allocSlice();
@@ -502,6 +530,8 @@ namespace dxvk {
     D3D9_COMMON_TEXTURE_DESC      m_desc;
     D3DRESOURCETYPE               m_type;
     D3D9_COMMON_TEXTURE_MAP_MODE  m_mapMode;
+
+    void*                         m_importedPointer = nullptr;
 
     Rc<DxvkImage>                 m_image;
     Rc<DxvkImage>                 m_resolveImage;

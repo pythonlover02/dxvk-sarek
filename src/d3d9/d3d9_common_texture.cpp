@@ -270,6 +270,51 @@ namespace dxvk {
   }
 
 
+  uint32_t D3D9CommonTexture::GetImportedPointerPitch() const {
+    const DxvkFormatInfo* formatInfo = m_mapping.FormatColor != VK_FORMAT_UNDEFINED
+      ? imageFormatInfo(m_mapping.FormatColor)
+      : m_device->UnsupportedFormatInfo(m_desc.Format);
+
+    VkExtent3D blockCount = util::computeBlockCount(GetExtent(), formatInfo->blockSize);
+    return formatInfo->elementSize * blockCount.width;
+  }
+
+
+  static void CopyRows(
+          uint8_t*                  pDst,
+          uint32_t                  DstPitch,
+    const uint8_t*                  pSrc,
+          uint32_t                  SrcPitch,
+          uint32_t                  RowSize,
+          uint32_t                  Rows) {
+    for (uint32_t i = 0; i < Rows; i++)
+      std::memcpy(pDst + i * DstPitch, pSrc + i * SrcPitch, RowSize);
+  }
+
+
+  void D3D9CommonTexture::CopyImportedPointerToBuffer(void* pBuffer) const {
+    uint32_t pitch = GetImportedPointerPitch();
+    uint32_t bufferPitch = align(pitch, 4);
+    uint32_t rows = uint32_t(GetMipSize(0) / bufferPitch);
+
+    CopyRows(reinterpret_cast<uint8_t*>(pBuffer), bufferPitch,
+      reinterpret_cast<const uint8_t*>(m_importedPointer), pitch, pitch, rows);
+  }
+
+
+  void D3D9CommonTexture::CopyBufferToImportedPointer() {
+    if (likely(m_importedPointer == nullptr || GetBuffer(0) == nullptr))
+      return;
+
+    uint32_t pitch = GetImportedPointerPitch();
+    uint32_t bufferPitch = align(pitch, 4);
+    uint32_t rows = uint32_t(GetMipSize(0) / bufferPitch);
+
+    CopyRows(reinterpret_cast<uint8_t*>(m_importedPointer), pitch,
+      reinterpret_cast<const uint8_t*>(GetMappedSlice(0).mapPtr), bufferPitch, pitch, rows);
+  }
+
+
   VkDeviceSize D3D9CommonTexture::GetMipSize(UINT Subresource) const {
     const UINT MipLevel = Subresource % m_desc.MipLevels;
 

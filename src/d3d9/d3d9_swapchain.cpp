@@ -510,6 +510,7 @@ namespace dxvk {
 
     dstTexInfo->SetNeedsReadback(dst->GetSubresource(), true);
     m_parent->TrackTextureMappingBufferSequenceNumber(dstTexInfo, dst->GetSubresource());
+    m_parent->ReadbackImportedPointer(dstTexInfo, dst->GetSubresource());
 
     return D3D_OK;
   }

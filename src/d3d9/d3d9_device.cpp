@@ -552,6 +552,7 @@ namespace dxvk {
 
       const Com<D3D9Texture2D> texture = new D3D9Texture2D(this, &desc, pSharedHandle);
 
+      texture->GetCommonTexture()->SetImportedPointer(initialData);
       m_initializer->InitTexture(texture->GetCommonTexture(), initialData);
       *ppTexture = texture.ref();
 
@@ -1029,6 +1030,7 @@ namespace dxvk {
 
     dstTexInfo->SetNeedsReadback(dst->GetSubresource(), true);
     TrackTextureMappingBufferSequenceNumber(dstTexInfo, dst->GetSubresource());
+    ReadbackImportedPointer(dstTexInfo, dst->GetSubresource());
 
     return D3D_OK;
   }
@@ -3909,6 +3911,15 @@ namespace dxvk {
       && pSharedHandle == nullptr))
       return D3DERR_INVALIDCALL;
 
+    // In system memory the shared handle points to memory of the
+    // application that the surface lives in
+    void* importedPointer = nullptr;
+
+    if (unlikely(pSharedHandle != nullptr && Pool == D3DPOOL_SYSTEMMEM)) {
+      importedPointer = *(reinterpret_cast<void**>(pSharedHandle));
+      pSharedHandle = nullptr;
+    }
+
     if (unlikely(pSharedHandle != nullptr && Pool != D3DPOOL_DEFAULT))
         return D3DERR_INVALIDCALL;
 
@@ -3933,7 +3944,8 @@ namespace dxvk {
 
     try {
       const Com<D3D9Surface> surface = new D3D9Surface(this, &desc, nullptr, pSharedHandle);
-      m_initializer->InitTexture(surface->GetCommonTexture());
+      surface->GetCommonTexture()->SetImportedPointer(importedPointer);
+      m_initializer->InitTexture(surface->GetCommonTexture(), importedPointer);
       *ppSurface = surface.ref();
       return D3D_OK;
     }
@@ -4774,13 +4786,29 @@ namespace dxvk {
       }
     }
 
-    const uint32_t offset = CalcImageLockOffset(
+    uint32_t offset = CalcImageLockOffset(
       pLockedBox->SlicePitch,
       pLockedBox->RowPitch,
       (!atiHack) ? formatInfo : nullptr,
       pBox);
 
     uint8_t* data = reinterpret_cast<uint8_t*>(physSlice.mapPtr);
+
+    if (unlikely(pResource->GetImportedPointer() != nullptr)) {
+      if (needsReadback)
+        pResource->CopyBufferToImportedPointer();
+
+      pLockedBox->RowPitch   = pResource->GetImportedPointerPitch();
+      pLockedBox->SlicePitch = pLockedBox->RowPitch * blockCount.height;
+
+      offset = CalcImageLockOffset(
+        pLockedBox->SlicePitch,
+        pLockedBox->RowPitch,
+        formatInfo, pBox);
+
+      data = reinterpret_cast<uint8_t*>(pResource->GetImportedPointer());
+    }
+
     data += offset;
     pLockedBox->pBits = data;
     return D3D_OK;
@@ -4800,6 +4828,10 @@ namespace dxvk {
       return D3D_OK;
 
     pResource->SetLocked(Subresource, false);
+
+    if (unlikely(pResource->GetImportedPointer() != nullptr)
+     && !pResource->GetReadOnlyLocked(Subresource))
+      UploadImportedPointer(pResource);
 
     // Flush image contents from staging if we aren't read only
     // and we aren't deferring for managed.
@@ -4853,6 +4885,42 @@ namespace dxvk {
     return D3D_OK;
   }
 
+  void D3D9DeviceEx::UploadImportedPointer(
+          D3D9CommonTexture*      pResource) {
+    void* importedPointer = pResource->GetImportedPointer();
+
+    if (likely(importedPointer == nullptr))
+      return;
+
+    pResource->CreateBufferSubresource(0);
+
+    DxvkBufferSliceHandle slice = pResource->DiscardMapSlice(0);
+
+    EmitCs([
+      cBuffer = pResource->GetBuffer(0),
+      cSlice  = slice
+    ] (DxvkContext* ctx) {
+      ctx->invalidateBuffer(cBuffer, cSlice);
+    });
+
+    pResource->CopyImportedPointerToBuffer(slice.mapPtr);
+  }
+
+
+  void D3D9DeviceEx::ReadbackImportedPointer(
+          D3D9CommonTexture*      pResource,
+          UINT                    Subresource) {
+    if (likely(pResource->GetImportedPointer() == nullptr))
+      return;
+
+    WaitForResource(pResource->GetBuffer(Subresource),
+      pResource->GetMappingBufferSequenceNumber(Subresource), 0);
+
+    pResource->CopyBufferToImportedPointer();
+    pResource->SetNeedsReadback(Subresource, false);
+  }
+
+
   void D3D9DeviceEx::UpdateTextureFromBuffer(
     D3D9CommonTexture* pDestTexture,
     D3D9CommonTexture* pSrcTexture,
@@ -4863,6 +4931,11 @@ namespace dxvk {
     VkOffset3D DestOffset
   ) {
     const Rc<DxvkImage> image = pDestTexture->GetImage();
+
+    // Application memory can change without a lock
+    if (unlikely(pSrcTexture->GetImportedPointer() != nullptr)
+     && !pSrcTexture->GetLocked(SrcSubresource))
+      UploadImportedPointer(pSrcTexture);
 
     // Now that data has been written into the buffer,
     // we need to copy its contents into the image
