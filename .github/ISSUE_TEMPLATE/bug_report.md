@@ -30,5 +30,7 @@ Name of the game, settings used etc.
 
 ### Log files
 - d3d9.log:
+- d3d9_loader.log (OpenGL backend):
 - d3d11.log:
 - dxgi.log:
+- dxgi_loader.log, d3d11_loader.log (OpenGL backend):

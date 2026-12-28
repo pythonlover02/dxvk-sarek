@@ -4327,6 +4327,7 @@ namespace dxvk {
     enabled.core.features.fillModeNonSolid = supported.core.features.fillModeNonSolid;
     enabled.core.features.pipelineStatisticsQuery = supported.core.features.pipelineStatisticsQuery;
     enabled.core.features.sampleRateShading = supported.core.features.sampleRateShading;
+    enabled.core.features.alphaToOne = supported.core.features.alphaToOne;
     enabled.core.features.samplerAnisotropy = supported.core.features.samplerAnisotropy;
     enabled.core.features.shaderClipDistance = supported.core.features.shaderClipDistance;
     enabled.core.features.shaderCullDistance = supported.core.features.shaderCullDistance;
@@ -6407,6 +6408,10 @@ namespace dxvk {
       info.nonSeamless    = m_dxvkDevice->features().extNonSeamlessCubeMap.nonSeamlessCubeMap && !m_d3d9Options.seamlessCubes;
 
       DecodeD3DCOLOR(cKey.BorderColor, info.borderColor.float32);
+
+      m_dxvkDevice->config().overrideSampler(info,
+        m_dxvkDevice->properties().core.properties.limits,
+        m_dxvkDevice->features().core.features.samplerAnisotropy);
 
       if (!m_dxvkDevice->features().extCustomBorderColor.customBorderColorWithoutFormat) {
         // HACK: Let's get OPAQUE_WHITE border color over

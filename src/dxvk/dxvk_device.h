@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_device.h"
+#else
+
 #include "dxvk_adapter.h"
 #include "dxvk_buffer.h"
 #include "dxvk_compute.h"
@@ -528,3 +532,5 @@ namespace dxvk {
   };
 
 }
+
+#endif

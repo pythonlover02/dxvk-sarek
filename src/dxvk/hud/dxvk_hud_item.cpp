@@ -1,5 +1,6 @@
 #include "dxvk_hud_item.h"
 
+#include <array>
 #include <iomanip>
 #include <version.h>
 
@@ -16,10 +17,7 @@ namespace dxvk::hud {
 
 
   HudItemSet::HudItemSet(const Rc<DxvkDevice>& device) {
-    std::string configStr = env::getEnvVar("DXVK_HUD");
-
-    if (configStr.empty())
-      configStr = device->config().hud;
+    std::string configStr = device->config().hud;
 
     std::string::size_type pos = 0;
     std::string::size_type end = 0;
@@ -124,6 +122,67 @@ namespace dxvk::hud {
   }
 
 
+  HudPacingItem::HudPacingItem(const Rc<DxvkDevice>& device, Rc<FramePaceStats> stats)
+  : m_stats(std::move(stats)), m_options(device->config().frameLimit) {
+
+  }
+
+
+  HudPacingItem::~HudPacingItem() {
+
+  }
+
+
+  void HudPacingItem::update(dxvk::high_resolution_clock::time_point time) {
+    static const std::array<const char*, 4> methods  = { "early", "late", "reactive", "deviation" };
+    static const std::array<const char*, 3> cadences = { "fixed", "smooth", "dynamic" };
+    static const std::array<const char*, 4> waits    = { "sleep", "sliced", "precise", "spin" };
+
+    m_pacing = str::format(FramePacer::modeName(m_stats->mode),
+      ", latency ", m_stats->latency.load());
+
+    // Negative rates only align pacing with the refresh rate
+    double frameRate = m_stats->frameRate.load();
+
+    m_limit = frameRate > 0.0
+      ? str::format(uint32_t(frameRate + 0.5), " fps, ",
+          methods.at(uint32_t(m_options.method)), ", ",
+          cadences.at(uint32_t(m_stats->cadence.load())), ", ",
+          waits.at(uint32_t(m_options.wait)))
+      : std::string("off");
+  }
+
+
+  HudPos HudPacingItem::render(
+          HudRenderer&      renderer,
+          HudPos            position) {
+    position.y += 16.0f;
+    renderer.drawText(16.0f,
+      { position.x, position.y },
+      { 0.25f, 0.5f, 1.0f, 1.0f },
+      "Pacing:");
+
+    renderer.drawText(16.0f,
+      { position.x + 96.0f, position.y },
+      { 1.0f, 1.0f, 1.0f, 1.0f },
+      m_pacing);
+
+    position.y += 20.0f;
+    renderer.drawText(16.0f,
+      { position.x, position.y },
+      { 0.25f, 0.5f, 1.0f, 1.0f },
+      "Limit:");
+
+    renderer.drawText(16.0f,
+      { position.x + 96.0f, position.y },
+      { 1.0f, 1.0f, 1.0f, 1.0f },
+      m_limit);
+
+    position.y += 8.0f;
+    return position;
+  }
+
+
   HudDeviceInfoItem::HudDeviceInfoItem(const Rc<DxvkDevice>& device) {
     VkPhysicalDeviceProperties props = device->adapter()->deviceProperties();
 
@@ -133,6 +192,14 @@ namespace dxvk::hud {
     // device line carries the same warning the log emits at startup.
     if (DxvkAdapter::hasDegradedFeatures(device->features()))
       m_deviceName += " [DEGRADED]";
+#ifdef DXVK_BACKEND_GL
+    const auto& gl = device->adapter()->glInfo();
+
+    m_driverVer = str::format("Driver: ", gl.version);
+    m_vulkanVer = str::format("OpenGL: ",
+      gl.versionMajor, ".", gl.versionMinor,
+      " (", gl::Functions::modeName(gl.mode), ")");
+#else
     m_driverVer = str::format("Driver: ",
       VK_VERSION_MAJOR(props.driverVersion), ".",
       VK_VERSION_MINOR(props.driverVersion), ".",
@@ -141,6 +208,7 @@ namespace dxvk::hud {
       VK_VERSION_MAJOR(props.apiVersion), ".",
       VK_VERSION_MINOR(props.apiVersion), ".",
       VK_VERSION_PATCH(props.apiVersion));
+#endif
   }
 
 

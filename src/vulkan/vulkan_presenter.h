@@ -28,6 +28,8 @@ namespace dxvk::vk {
     uint32_t            numPresentModes;
     VkPresentModeKHR    presentModes[4];
     VkFullScreenExclusiveEXT fullScreenExclusive;
+    VkCompositeAlphaFlagBitsKHR compositeAlpha;
+    VkBool32            clipped;
   };
 
   /**
@@ -159,7 +161,7 @@ namespace dxvk::vk {
      * \param [in] frameRate Target frame rate. Set
      *    to 0 in order to disable the limiter.
      */
-    void setFrameRateLimit(double frameRate);
+    void setFrameRateLimit(double frameRate, const FpsLimitOptions& options);
 
     /**
      * \brief Checks whether a Vulkan swap chain exists
@@ -217,6 +219,10 @@ namespace dxvk::vk {
       const VkPresentModeKHR*         pSupported,
             uint32_t                  numDesired,
       const VkPresentModeKHR*         pDesired);
+
+    VkCompositeAlphaFlagBitsKHR pickCompositeAlpha(
+      const VkSurfaceCapabilitiesKHR& caps,
+            VkCompositeAlphaFlagBitsKHR desired);
 
     VkExtent2D pickImageExtent(
       const VkSurfaceCapabilitiesKHR& caps,

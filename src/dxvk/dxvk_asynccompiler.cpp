@@ -8,7 +8,6 @@
 namespace dxvk {
 
   DxvkAsyncCompiler::DxvkAsyncCompiler(const DxvkDevice* device) {
-    std::string useAllCores = env::getEnvVar("DXVK_ALL_CORES");
     uint32_t numCpuCores = dxvk::thread::hardware_concurrency();
     uint32_t numWorkers = ((std::max(1u, numCpuCores) - 1) * 5) / 7;
 
@@ -22,7 +21,7 @@ namespace dxvk {
     if (device->config().numShaderCompilerThreads > 0)
       numWorkers = device->config().numShaderCompilerThreads;
 
-    if (useAllCores == "1")
+    if (device->config().numShaderCompilerThreads < 0)
       numWorkers = numCpuCores;
 
     Logger::info(str::format("DXVK: Using ", numWorkers, " async compiler threads"));

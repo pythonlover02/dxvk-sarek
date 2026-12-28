@@ -841,7 +841,7 @@ namespace dxvk {
     if (pPresentParams->BackBufferFormat == D3DFMT_UNKNOWN)
       pPresentParams->BackBufferFormat = D3DFMT_X8R8G8B8;
 
-    if (env::getEnvVar("DXVK_FORCE_WINDOWED") == "1")
+    if (m_parent->GetOptions()->forceWindowed)
       pPresentParams->Windowed         = TRUE;
   }
 
@@ -911,6 +911,9 @@ namespace dxvk {
 
     SyncFrameLatency();
 
+    if (m_framePacer)
+      m_framePacer->limitFrameStart();
+
     // Rotate swap chain buffers so that the back
     // buffer at index 0 becomes the front buffer.
     for (uint32_t i = 1; i < m_backBuffers.size(); i++)
@@ -966,6 +969,8 @@ namespace dxvk {
     presenterDesc.numFormats      = PickFormats(EnumerateFormat(m_presentParams.BackBufferFormat), presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(Vsync, presenterDesc.presentModes);
     presenterDesc.fullScreenExclusive = PickFullscreenMode();
+    presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
+    presenterDesc.clipped         = m_device->config().clipped;
 
     if (m_presenter->recreateSwapChain(presenterDesc) != VK_SUCCESS)
       throw DxvkError("D3D9SwapChainEx: Failed to recreate swap chain");
@@ -994,6 +999,8 @@ namespace dxvk {
     presenterDesc.numFormats      = PickFormats(EnumerateFormat(m_presentParams.BackBufferFormat), presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(false, presenterDesc.presentModes);
     presenterDesc.fullScreenExclusive = PickFullscreenMode();
+    presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
+    presenterDesc.clipped         = m_device->config().clipped;
 
     m_presenter = new vk::Presenter(m_window,
       m_device->adapter()->vki(),
@@ -1121,6 +1128,9 @@ namespace dxvk {
     if (m_hud != nullptr) {
       m_hud->addItem<hud::HudClientApiItem>("api", 1, GetApiName());
       m_hud->addItem<hud::HudSamplerCount>("samplers", -1, m_parent);
+
+      if (m_framePacer)
+        m_hud->addItem<hud::HudPacingItem>("pacing", -1, m_device, m_framePacer->stats());
     }
   }
 
@@ -1151,7 +1161,10 @@ namespace dxvk {
       frameRate = -m_displayRefreshRate / double(SyncInterval);
 
     if (frameRate != m_targetFrameRate) {
-      m_presenter->setFrameRateLimit(frameRate);
+      const FpsLimitOptions& limit = m_device->config().frameLimit;
+      bool paced = m_framePacer && m_framePacer->setFrameRateLimit(frameRate, limit);
+
+      m_presenter->setFrameRateLimit(paced ? 0.0 : frameRate, limit);
       m_targetFrameRate = frameRate;
     }
   }
@@ -1228,14 +1241,16 @@ namespace dxvk {
       pDstModes[n++] = VK_PRESENT_MODE_MAILBOX_KHR;
     }
 
-    return n;
+    return m_device->config().overridePresentModes(pDstModes, n);
   }
 
 
   uint32_t D3D9SwapChainEx::PickImageCount(
           UINT                      Preferred) {
     int32_t option = m_parent->GetOptions()->numBackBuffers;
-    return option > 0 ? uint32_t(option) : uint32_t(Preferred);
+    uint32_t count = option > 0 ? uint32_t(option) : uint32_t(Preferred);
+
+    return m_device->config().overrideImageCount(count);
   }
 
 

@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_cmdlist.h"
+#else
+
 #include <limits>
 
 #include "dxvk_bind_mask.h"
@@ -834,3 +838,5 @@ namespace dxvk {
   };
   
 }
+
+#endif

@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_fence.h"
+#else
+
 #include <functional>
 #include <queue>
 #include <utility>
@@ -127,3 +131,5 @@ namespace dxvk {
   };
 
 }
+
+#endif

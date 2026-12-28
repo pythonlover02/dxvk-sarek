@@ -14,7 +14,7 @@ dxgi_src = [
 
 dxgi_dll = shared_library('dxgi'+dll_ext, dxgi_src, dxgi_res,
   name_prefix         : '',
-  dependencies        : [ dxvk_dep ],
+  dependencies        : [ dxvk_dep, loader_dep ],
   include_directories : dxvk_include_path,
   install             : true,
   vs_module_defs      : 'dxgi'+def_spec_ext,
@@ -24,3 +24,13 @@ dxgi_dep = declare_dependency(
   link_with           : [ dxgi_dll ],
   include_directories : [ dxvk_include_path ],
 )
+
+if get_option('enable_gl')
+  dxgi_gl_dll = shared_library('dxgi_gl'+dll_ext, dxgi_src, dxgi_res,
+    name_prefix         : '',
+    dependencies        : [ dxgl_dep ],
+    include_directories : dxvk_include_path,
+    install             : true,
+    vs_module_defs      : 'dxgi_gl'+def_spec_ext,
+  )
+endif

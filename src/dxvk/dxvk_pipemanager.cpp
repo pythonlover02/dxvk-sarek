@@ -35,20 +35,16 @@ namespace dxvk {
       return fallback;
     }
 
-    // The environment variable wins over the configuration file. A name
-    // neither of them recognizes falls through to the next source rather
-    // than silently disabling background compilation.
+    // An unknown name keeps the default rather than silently
+    // disabling background compilation.
     DxvkShaderCompileMethod resolve_compile_method(const DxvkDevice* device) {
       return method_from_name(
-        env::getEnvVar("DXVK_SHADER_COMPILATION_METHOD"),
-        method_from_name(
-          device->config().shaderCompilationMethod,
-          DxvkShaderCompileMethod::Dyasync));
+        device->config().shaderCompilationMethod,
+        DxvkShaderCompileMethod::Dyasync);
     }
 
     bool is_state_cache_enabled(const DxvkDevice* device) {
-      return env::getEnvVar("DXVK_STATE_CACHE") != "0"
-          && device->config().enableStateCache;
+      return device->config().enableStateCache;
     }
 
   }

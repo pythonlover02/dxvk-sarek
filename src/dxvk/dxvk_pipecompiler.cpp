@@ -84,7 +84,7 @@ namespace dxvk {
       dxvk::thread::hardware_concurrency(),
       device->config().numShaderCompilerThreads,
       env::is32BitHostPlatform(),
-      env::getEnvVar("DXVK_ALL_CORES") == "1");
+      device->config().numShaderCompilerThreads < 0);
 
     Logger::info(str::format("DXVK: Using ", numWorkers, " dyasync compiler threads"));
 

@@ -975,7 +975,6 @@ namespace dxvk {
 
   void DxvkStateCache::createWorkers() {
     if (m_workerThreads.empty()) {
-      std::string useAllCores = env::getEnvVar("DXVK_ALL_CORES");
       uint32_t numCpuCores = dxvk::thread::hardware_concurrency();
       uint32_t numWorkers  = ((std::max(1u, numCpuCores) - 1) * 5) / 7;
 
@@ -989,7 +988,7 @@ namespace dxvk {
       if (m_device->config().numCompilerThreads > 0)
         numWorkers = m_device->config().numCompilerThreads;
 
-      if (useAllCores == "1")
+      if (m_device->config().numCompilerThreads < 0)
         numWorkers = numCpuCores;
 
       Logger::info(str::format("DXVK: Using ", numWorkers, " compiler threads"));
@@ -1024,7 +1023,7 @@ namespace dxvk {
 
 
   std::string DxvkStateCache::getCacheDir() const {
-    std::string cachePath = env::getEnvVar("DXVK_STATE_CACHE_PATH");
+    std::string cachePath = m_device->config().stateCachePath;
 
     if (cachePath.empty()) {
 #ifdef _WIN32

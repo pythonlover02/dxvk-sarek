@@ -56,6 +56,11 @@ SUBMODULES := include/vulkan include/spirv
 
 NO_SUDO = @test -z "$$SUDO_USER" || { echo "error: do not build with sudo — run 'make' as your user"; exit 1; }
 
+# The tree has .def and .sym files that make would otherwise try
+# to rebuild with its builtin Modula-2 rules.
+MAKEFLAGS += --no-builtin-rules
+.SUFFIXES:
+
 .DELETE_ON_ERROR:
 
 .PHONY: all x64 x32 dist release release-container clean help

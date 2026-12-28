@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef DXVK_BACKEND_GL
+#include "../../dxgl/dxgl_hud_renderer.h"
+#else
+
 #include "../dxvk_device.h"
 
 #include "dxvk_hud_font.h"
@@ -188,3 +192,5 @@ namespace dxvk::hud {
   };
   
 }
+
+#endif

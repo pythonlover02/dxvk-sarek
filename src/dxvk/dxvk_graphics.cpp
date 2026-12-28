@@ -630,10 +630,19 @@ namespace dxvk {
     if (conservativeInfo.conservativeRasterizationMode != VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT)
       conservativeInfo.pNext = std::exchange(rsInfo.pNext, &conservativeInfo);
 
-    if (m_pipeMgr->m_device->features().extDepthClipEnable.depthClipEnable)
+    const DxvkOptions&        options  = m_pipeMgr->m_device->config();
+    const DxvkDeviceFeatures& features = m_pipeMgr->m_device->features();
+
+    // Clamping without clipping needs the depth clamp feature either way
+    bool forceDepthClamp = options.depthClamp && features.core.features.depthClamp;
+
+    if (forceDepthClamp)
+      rsDepthClipInfo.depthClipEnable = VK_FALSE;
+
+    if (features.extDepthClipEnable.depthClipEnable)
       rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
     else
-      rsInfo.depthClampEnable = !state.rs.depthClipEnable();
+      rsInfo.depthClampEnable = !state.rs.depthClipEnable() || forceDepthClamp;
 
     uint32_t sampleMask = state.ms.sampleMask();
 
@@ -645,8 +654,13 @@ namespace dxvk {
     msInfo.sampleShadingEnable    = m_common.msSampleShadingEnable;
     msInfo.minSampleShading       = m_common.msSampleShadingFactor;
     msInfo.pSampleMask            = &sampleMask;
-    msInfo.alphaToCoverageEnable  = state.ms.enableAlphaToCoverage();
-    msInfo.alphaToOneEnable       = VK_FALSE;
+    msInfo.alphaToCoverageEnable  = state.ms.enableAlphaToCoverage() && options.alphaToCoverage;
+    msInfo.alphaToOneEnable       = options.alphaToOne && features.core.features.alphaToOne;
+
+    if (options.sampleShading && features.core.features.sampleRateShading && sampleCount != VK_SAMPLE_COUNT_1_BIT) {
+      msInfo.sampleShadingEnable  = *options.sampleShading > 0.0f;
+      msInfo.minSampleShading     = *options.sampleShading;
+    }
 
     VkPipelineDepthStencilStateCreateInfo dsInfo;
     dsInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
