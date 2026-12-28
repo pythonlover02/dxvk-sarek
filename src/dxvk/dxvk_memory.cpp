@@ -157,7 +157,8 @@ namespace dxvk {
     // bits, and the export or import info chained onto dedAllocInfo has
     // to reach vkAllocateMemory intact.
     if (dedAllocReq.prefersDedicatedAllocation || dedAllocReq.requiresDedicatedAllocation) {
-      DxvkMemory result = this->allocateDedicatedMemory(*req, flags, &dedAllocInfo);
+      DxvkMemory result = this->allocateDedicatedMemory(*req, flags, &dedAllocInfo,
+        !dedAllocReq.requiresDedicatedAllocation);
 
       if (result)
         return result;
@@ -248,7 +249,7 @@ namespace dxvk {
       }
 
       if (size * minResourcesPerChunk > maxChunkSize) {
-        DxvkDeviceMemory memory = allocateDeviceMemory(type, req.size, properties, nullptr);
+        DxvkDeviceMemory memory = allocateDeviceMemory(type, req.size, properties, nullptr, true);
 
         if (!memory.memHandle)
           continue;
@@ -278,7 +279,8 @@ namespace dxvk {
   DxvkMemory DxvkMemoryAllocator::allocateDedicatedMemory(
     const VkMemoryRequirements& req,
           VkMemoryPropertyFlags properties,
-    const void*                 next) {
+    const void*                 next,
+          bool                  enforceBudget) {
     uint32_t memoryTypeMask = req.memoryTypeBits & getMemoryTypeMask(properties);
 
     for (uint32_t i = 0; i < m_memTypeCount; i++) {
@@ -286,7 +288,7 @@ namespace dxvk {
         continue;
 
       auto& type = m_memTypes[i];
-      DxvkDeviceMemory memory = allocateDeviceMemory(type, req.size, properties, next);
+      DxvkDeviceMemory memory = allocateDeviceMemory(type, req.size, properties, next, enforceBudget);
 
       if (memory.memHandle)
         return createMemory(type, memory);
@@ -300,7 +302,8 @@ namespace dxvk {
           DxvkMemoryType&       type,
           VkDeviceSize          size,
           VkMemoryPropertyFlags properties,
-    const void*                 next) {
+    const void*                 next,
+          bool                  enforceBudget) {
     // Re-query the driver budget before deciding anything, since chunk
     // allocations are rare enough for this not to matter for performance.
     updateMemoryHeapBudgets();
@@ -310,7 +313,7 @@ namespace dxvk {
 
     // If we would exceed the vram budget on a dedicated GPU, give up so
     // that the caller can fall back to a system memory type.
-    if (!next && type.heap->enforceBudget
+    if (enforceBudget && type.heap->enforceBudget
      && getMemoryStats(type.heap->index).memoryAllocated + size > type.heap->memoryBudget)
       return DxvkDeviceMemory();
 
@@ -372,7 +375,7 @@ namespace dxvk {
     DxvkDeviceMemory chunk = { };
 
     while (!chunk.memHandle && desiredSize >= std::max(requiredSize, DxvkMemoryPool::MinChunkSize)) {
-      chunk = allocateDeviceMemory(type, desiredSize, properties, nullptr);
+      chunk = allocateDeviceMemory(type, desiredSize, properties, nullptr, true);
       desiredSize /= 2u;
     }
 
