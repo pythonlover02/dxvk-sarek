@@ -847,10 +847,8 @@ namespace dxvk {
       xfb.strides[i] = pBufferStrides[i];
 
     // Set stream to rasterize, if any
-    xfb.rasterizedStream = -1;
-
-    if (RasterizedStream != D3D11_SO_NO_RASTERIZED_STREAM)
-      Logger::err("D3D11: CreateGeometryShaderWithStreamOutput: Rasterized stream not supported");
+    xfb.rasterizedStream = RasterizedStream != D3D11_SO_NO_RASTERIZED_STREAM
+      ? int32_t(RasterizedStream) : -1;
 
     // Compute hash from both the xfb info and the source
     // code, because both influence the generated code
