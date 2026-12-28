@@ -1016,12 +1016,13 @@ namespace dxvk {
 
     EmitCs([
       cBuffer       = dstBuffer,
+      cOffset       = dstTexInfo->GetBufferOffset(dst->GetSubresource()),
       cImage        = srcImage,
       cSubresources = srcSubresourceLayers,
       cLevelExtent  = srcExtent,
       cDstExtent    = dstExtent
     ] (DxvkContext* ctx) {
-      ctx->copyImageToBuffer(cBuffer, 0, 4, 0,
+      ctx->copyImageToBuffer(cBuffer, cOffset, 4, 0,
         cImage, cSubresources, VkOffset3D { 0, 0, 0 },
         cLevelExtent);
     });
@@ -4692,20 +4693,21 @@ namespace dxvk {
 
           EmitCs([
             cImageBuffer  = mappedBuffer,
+            cBufferOffset = pResource->GetBufferOffset(Subresource),
             cImage        = std::move(mappedImage),
             cSubresources = subresourceLayers,
             cLevelExtent  = levelExtent,
             cPackedFormat = packedFormat
           ] (DxvkContext* ctx) {
             if (cSubresources.aspectMask != (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-              ctx->copyImageToBuffer(cImageBuffer, 0, 4, 0,
+              ctx->copyImageToBuffer(cImageBuffer, cBufferOffset, 4, 0,
                 cImage, cSubresources, VkOffset3D { 0, 0, 0 },
                 cLevelExtent);
             } else {
               // Copying DS to a packed buffer is only supported for D24S8 and D32S8
               // right now so the 4 byte row alignment is guaranteed by the format size
               ctx->copyDepthStencilImageToPackedBuffer(
-                cImageBuffer, 0,
+                cImageBuffer, cBufferOffset,
                 VkOffset2D { 0, 0 },
                 VkExtent2D { cLevelExtent.width, cLevelExtent.height },
                 cImage, cSubresources,
@@ -4919,7 +4921,8 @@ namespace dxvk {
           slice.mapPtr, srcData, extentBlockCount, formatInfo->elementSize,
           pitch, pitch * srcTexLevelExtentBlockCount.height);
       } else {
-        copySrcSlice = DxvkBufferSlice(pSrcTexture->GetBuffer(SrcSubresource), copySrcOffset, srcSlice.length);
+        copySrcSlice = DxvkBufferSlice(pSrcTexture->GetBuffer(SrcSubresource),
+          pSrcTexture->GetBufferOffset(SrcSubresource) + copySrcOffset, srcSlice.length - copySrcOffset);
         // row/slice alignment can act as the pitch parameter
         rowAlignment = pitch;
         sliceAlignment = srcTexLevelExtentBlockCount.height * pitch;

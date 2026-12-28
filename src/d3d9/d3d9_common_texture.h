@@ -146,6 +146,11 @@ namespace dxvk {
     }
 
 
+    VkDeviceSize GetBufferOffset(UINT Subresource) const {
+      return m_bufferOffsets[Subresource];
+    }
+
+
     DxvkBufferSliceHandle GetMappedSlice(UINT Subresource) {
       return m_mappedSlices[Subresource];
     }
@@ -244,6 +249,17 @@ namespace dxvk {
      * \returns Whether an allocation happened
      */
     bool CreateBufferSubresource(UINT Subresource);
+
+    /**
+     * \brief Whether all subresources share one buffer
+     *
+     * Textures outside the default pool are never discarded, so they
+     * keep every mip level of a face back to back in one buffer, as
+     * applications may write all levels through the first lock.
+     */
+    bool UsesSharedBuffer() const {
+      return m_desc.Pool != D3DPOOL_DEFAULT && !IsAutomaticMip();
+    }
 
     /**
      * \brief Destroys a buffer
@@ -493,6 +509,8 @@ namespace dxvk {
       Rc<DxvkBuffer>>             m_buffers;
     D3D9SubresourceArray<
       DxvkBufferSliceHandle>      m_mappedSlices;
+    D3D9SubresourceArray<
+      VkDeviceSize>               m_bufferOffsets = { };
     D3D9SubresourceArray<
       uint64_t>                   m_seqs = { };
 

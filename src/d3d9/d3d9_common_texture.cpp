@@ -6,6 +6,7 @@
 #include "../util/util_shared_res.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace dxvk {
 
@@ -198,8 +199,38 @@ namespace dxvk {
     if (m_buffers[Subresource] != nullptr)
       return false;
 
+    const uint32_t count = CountSubresources();
+    const bool shared = UsesSharedBuffer();
+
+    if (shared) {
+      for (uint32_t i = 0; i < count; i++) {
+        if (m_buffers[i] != nullptr) {
+          m_buffers[Subresource] = m_buffers[i];
+          m_mappedSlices[Subresource] = m_buffers[i]->getSliceHandle(
+            m_bufferOffsets[Subresource], GetMipSize(Subresource));
+          return false;
+        }
+      }
+    }
+
     DxvkBufferCreateInfo info;
     info.size   = GetMipSize(Subresource);
+
+    if (shared) {
+      // Align faces to 16 bytes, the levels of one face stay contiguous
+      VkDeviceSize totalSize = 0;
+
+      for (uint32_t i = 0; i < count; i++) {
+        if (i % m_desc.MipLevels == 0)
+          totalSize = align(totalSize, 16);
+
+        m_bufferOffsets[i] = totalSize;
+        totalSize += GetMipSize(i);
+      }
+
+      info.size = totalSize;
+    }
+
     info.usage  = VK_BUFFER_USAGE_TRANSFER_SRC_BIT
                 | VK_BUFFER_USAGE_TRANSFER_DST_BIT
                 | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -216,8 +247,24 @@ namespace dxvk {
                                   | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
                                   | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
-    m_buffers[Subresource] = m_device->GetDXVKDevice()->createBuffer(info, memType);
-    m_mappedSlices[Subresource] = m_buffers[Subresource]->getSliceHandle();
+    Rc<DxvkBuffer> buffer = m_device->GetDXVKDevice()->createBuffer(info, memType);
+
+    if (!shared) {
+      m_buffers[Subresource] = std::move(buffer);
+      m_mappedSlices[Subresource] = m_buffers[Subresource]->getSliceHandle();
+      return true;
+    }
+
+    // Every level gets the buffer at once, so data written past the
+    // locked level is uploaded too. Levels never locked read as zero.
+    DxvkBufferSliceHandle handle = buffer->getSliceHandle();
+    std::memset(handle.mapPtr, 0, handle.length);
+
+    for (uint32_t i = 0; i < count; i++) {
+      m_buffers[i] = buffer;
+      m_mappedSlices[i] = buffer->getSliceHandle(
+        m_bufferOffsets[i], GetMipSize(i));
+    }
 
     return true;
   }
