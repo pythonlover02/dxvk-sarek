@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "dxvk_device.h"
@@ -66,6 +67,9 @@ namespace dxvk {
     m_memTypeCount = m_memProps.memoryTypeCount;
     m_memHeapCount = m_memProps.memoryHeapCount;
 
+    VkDeviceSize maxBudget = m_device->config().maxMemoryBudget;
+    bool budgetFallback = false;
+
     for (uint32_t i = 0; i < m_memHeapCount; i++) {
       auto& heap = m_memHeaps[i];
 
@@ -82,6 +86,21 @@ namespace dxvk {
       heap.enforceBudget = (m_memProps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
         && !m_device->isUnifiedMemoryArchitecture()
         && m_device->properties().core.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+
+      if (heap.enforceBudget && !m_device->extensions().extMemoryBudget) {
+        heap.memoryBudget = (8u * heap.properties.size) / 10u;
+        budgetFallback = true;
+      }
+
+      if (maxBudget)
+        heap.memoryBudget = std::min(heap.memoryBudget, maxBudget);
+    }
+
+    if (budgetFallback) {
+      static std::atomic<bool> s_logged = { false };
+
+      if (!s_logged.exchange(true))
+        Logger::info("DXVK: VK_EXT_memory_budget not supported, using 80% of each VRAM heap");
     }
 
     for (uint32_t i = 0; i < m_memTypeCount; i++) {
