@@ -390,6 +390,11 @@ namespace dxvk {
     if (unlikely(lpEnumSurfacesCallback == nullptr))
       return DDERR_INVALIDPARAMS;
 
+    // Surfaces that CANBECREATED enumerates only live while the callback
+    // runs, so there is nothing to wrap, they go to DDraw as they are
+    if (dwFlags & DDENUMSURFACES_CANBECREATED)
+      return m_proxy->EnumSurfaces(dwFlags, lpDDSD, lpContext, lpEnumSurfacesCallback);
+
     std::vector<AttachedSurface4> attachedSurfaces;
     HRESULT hr = m_proxy->EnumSurfaces(dwFlags, lpDDSD, reinterpret_cast<void*>(&attachedSurfaces), EnumAttachedSurfaces4Callback);
     if (unlikely(FAILED(hr)))
