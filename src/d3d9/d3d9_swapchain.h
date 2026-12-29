@@ -143,9 +143,6 @@ namespace dxvk {
     bool                      m_dirty    = true;
     bool                      m_vsync    = true;
 
-    bool                      m_dialog;
-    bool                      m_lastDialog = false;
-
     HWND                      m_window   = nullptr;
     HMONITOR                  m_monitor  = nullptr;
 
