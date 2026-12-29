@@ -212,8 +212,6 @@ namespace dxvk {
 
     VkExtent2D GetPresentExtent();
 
-    VkFullScreenExclusiveEXT PickFullscreenMode();
-
     std::string GetApiName();
 
   };

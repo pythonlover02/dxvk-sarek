@@ -436,7 +436,6 @@ namespace dxvk {
     presenterDesc.imageCount      = PickImageCount(m_desc.BufferCount + 1);
     presenterDesc.numFormats      = PickFormats(m_desc.Format, presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(Vsync, presenterDesc.presentModes);
-    presenterDesc.fullScreenExclusive = PickFullscreenMode();
     presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
     presenterDesc.clipped         = m_device->config().clipped;
 
@@ -469,7 +468,6 @@ namespace dxvk {
     presenterDesc.imageCount      = PickImageCount(m_desc.BufferCount + 1);
     presenterDesc.numFormats      = PickFormats(m_desc.Format, presenterDesc.formats);
     presenterDesc.numPresentModes = PickPresentModes(false, presenterDesc.presentModes);
-    presenterDesc.fullScreenExclusive = PickFullscreenMode();
     presenterDesc.compositeAlpha  = m_device->config().compositeAlpha;
     presenterDesc.clipped         = m_device->config().clipped;
 
@@ -748,13 +746,6 @@ namespace dxvk {
     uint32_t count = option > 0 ? uint32_t(option) : uint32_t(Preferred);
 
     return m_device->config().overrideImageCount(count);
-  }
-
-
-  VkFullScreenExclusiveEXT D3D11SwapChain::PickFullscreenMode() {
-    return m_desc.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH
-      ? VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT
-      : VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
   }
 
 

@@ -27,7 +27,6 @@ namespace dxvk::vk {
     VkSurfaceFormatKHR  formats[4];
     uint32_t            numPresentModes;
     VkPresentModeKHR    presentModes[4];
-    VkFullScreenExclusiveEXT fullScreenExclusive;
     VkCompositeAlphaFlagBitsKHR compositeAlpha;
     VkBool32            clipped;
   };
@@ -198,12 +197,10 @@ namespace dxvk::vk {
     FpsLimiter m_fpsLimiter;
 
     VkResult getSupportedFormats(
-            std::vector<VkSurfaceFormatKHR>& formats,
-      const PresenterDesc&            desc);
+            std::vector<VkSurfaceFormatKHR>& formats);
     
     VkResult getSupportedPresentModes(
-            std::vector<VkPresentModeKHR>& modes,
-      const PresenterDesc&            desc);
+            std::vector<VkPresentModeKHR>& modes);
     
     VkResult getSwapImages(
             std::vector<VkImage>&     images);
