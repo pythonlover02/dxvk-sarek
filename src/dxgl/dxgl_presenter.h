@@ -46,6 +46,7 @@ namespace dxvk::vk {
     VkQueue             queue       = VK_NULL_HANDLE;
     VkPhysicalDevice    adapter     = VK_NULL_HANDLE;
     PresenterFeatures   features    = { };
+    bool                allowFse    = false;
   };
 
   struct PresenterImage {

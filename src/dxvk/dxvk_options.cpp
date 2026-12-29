@@ -116,6 +116,7 @@ namespace dxvk {
     compositeAlpha  = getNamedOption(config, "dxvk.compositeAlpha", compositeAlphas)
       .value_or(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
     clipped         = config.getOption<bool>("dxvk.clipped", true);
+    allowFse        = config.getOption<bool>("dxvk.allowFse", false);
   }
 
 
@@ -144,6 +145,9 @@ namespace dxvk {
 
     if (!clipped)
       Logger::warn("GL: Clipping control is not available on OpenGL, ignoring dxvk.clipped");
+
+    if (allowFse)
+      Logger::warn("GL: Exclusive fullscreen is not available on OpenGL, ignoring dxvk.allowFse");
 
     if (!deviceFilter.empty() || !env::getEnvVar("DXVK_FILTER_DEVICE_NAME").empty())
       Logger::warn("GL: Device filter is not available on OpenGL, use DRI_PRIME to pick the GPU");

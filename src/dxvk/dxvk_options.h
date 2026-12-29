@@ -116,6 +116,8 @@ namespace dxvk {
     VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     bool clipped = true;
 
+    bool allowFse = false;
+
     /**
      * \brief Applies the sampler overrides
      *

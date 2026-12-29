@@ -59,6 +59,7 @@ namespace dxvk::vk {
     VkQueue             queue       = VK_NULL_HANDLE;
     VkPhysicalDevice    adapter     = VK_NULL_HANDLE;
     PresenterFeatures   features    = { };
+    bool                allowFse    = false;
   };
 
   /**
@@ -185,6 +186,8 @@ namespace dxvk::vk {
     HWND              m_window      = nullptr;
     VkSurfaceKHR      m_surface     = VK_NULL_HANDLE;
     VkSwapchainKHR    m_swapchain   = VK_NULL_HANDLE;
+
+    VkFullScreenExclusiveEXT m_fullscreenMode = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
 
     std::vector<PresenterImage> m_images;
     std::vector<PresenterSync>  m_semaphores;
