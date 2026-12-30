@@ -690,6 +690,32 @@ namespace dxvk {
   }
 
 
+  namespace {
+
+    // Mesa's hasvk driver (Haswell) exposes robust buffer access features,
+    // but its ELK compiler emits broken out-of-bounds UBO pushing code when
+    // robust buffer access is enabled. Disable the robustness feature set
+    // there so DXVK's regular bounds-checking and null-descriptor paths are
+    // used instead.
+    bool isIntelHaswellDevice(uint32_t deviceId) {
+      switch (deviceId & 0xFFF0u) {
+        case 0x0400u: case 0x0410u: case 0x0420u:
+        case 0x0A00u: case 0x0A10u: case 0x0A20u:
+        case 0x0C00u: case 0x0C10u: case 0x0C20u:
+        case 0x0D00u: case 0x0D10u: case 0x0D20u:
+          break;
+        default:
+          return false;
+      }
+
+      uint32_t variant = deviceId & 0xFu;
+      return variant == 0x2u || variant == 0x6u
+          || variant == 0xAu || variant == 0xBu || variant == 0xEu;
+    }
+
+  }
+
+
   void DxvkAdapter::queryDeviceFeatures() {
     m_deviceFeatures = DxvkDeviceFeatures();
     m_deviceFeatures.core.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
@@ -776,6 +802,21 @@ namespace dxvk {
     }
 
     m_vki->vkGetPhysicalDeviceFeatures2(m_handle, &m_deviceFeatures.core);
+
+    bool isMesaHasvk = m_deviceInfo.khrDeviceDriverProperties.driverID == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA
+                    && m_deviceInfo.core.properties.vendorID == uint32_t(DxvkGpuVendor::Intel)
+                    && isIntelHaswellDevice(m_deviceInfo.core.properties.deviceID);
+
+    if (isMesaHasvk) {
+      // Mesa hasvk's ELK backend generates broken out-of-bounds UBO access
+      // code when robust buffer access is active. Clear the whole robust
+      // feature set so DXVK falls back to explicit bounds checks and dummy
+      // descriptors instead.
+      m_deviceFeatures.core.features.robustBufferAccess = VK_FALSE;
+      m_deviceFeatures.extRobustness2.robustBufferAccess2 = VK_FALSE;
+      m_deviceFeatures.extRobustness2.robustImageAccess2 = VK_FALSE;
+      m_deviceFeatures.extRobustness2.nullDescriptor = VK_FALSE;
+    }
   }
 
 
