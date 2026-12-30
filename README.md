@@ -137,6 +137,8 @@ Keep in mind this is a manual installation method, which isn't the most convenie
 
 If they're not available by default, you can install them via [ProtonPlus](https://flathub.org/apps/com.vysp3r.ProtonPlus) or [ProtonUpQT](https://flathub.org/apps/net.davidotek.pupgui2).
 
+If you are on Arch Linux, you can use the [dxvk-sarek](https://aur.archlinux.org/packages/dxvk-sarek) and [dxvk-sarek-bin](https://aur.archlinux.org/packages/dxvk-sarek-bin) AUR packages.
+
 ## Build Instructions
 
 To pull in all submodules needed for building, clone the repository with:
