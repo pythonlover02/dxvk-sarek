@@ -327,7 +327,7 @@ namespace dxvk {
     shader->setShaderKey(key);
     pDevice->GetDXVKDevice()->registerShader(shader);
 
-    const std::string dumpPath = env::getEnvVar("DXVK_SHADER_DUMP_PATH");
+    const std::string dumpPath = pDevice->GetDXVKDevice()->config().shaderDumpPath;
 
     if (dumpPath.size() != 0) {
       std::ofstream dumpStream(

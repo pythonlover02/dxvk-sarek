@@ -39,6 +39,12 @@ namespace dxvk {
     /// Device name
     std::string deviceFilter;
 
+    /// Requires the optional extensions
+    bool strictMode = false;
+
+    /// Directory for shader dumps, empty to not dump
+    std::string shaderDumpPath;
+
     // Tiler GPU tweaks. Currently biases host-visible
     // allocations toward cached memory on tilers; the
     // render-pass-op side is detected but not yet acted on.

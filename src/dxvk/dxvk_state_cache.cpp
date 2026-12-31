@@ -1023,7 +1023,10 @@ namespace dxvk {
 
 
   std::string DxvkStateCache::getCacheDir() const {
-    std::string cachePath = m_device->config().stateCachePath;
+    std::string cachePath = env::getEnvVar("DXVK_STATE_CACHE_PATH");
+
+    if (cachePath.empty())
+      cachePath = m_device->config().stateCachePath;
 
     if (cachePath.empty()) {
 #ifdef _WIN32

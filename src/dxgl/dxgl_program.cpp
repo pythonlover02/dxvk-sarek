@@ -28,9 +28,13 @@ namespace dxvk {
 
   GlProgramCache::GlProgramCache(DxvkDevice* device)
   : m_device(device) {
-    std::string path = m_device->config().stateCachePath;
+    std::string path = env::getEnvVar("DXVK_STATE_CACHE_PATH");
+
+    if (path.empty())
+      path = m_device->config().stateCachePath;
 
     if (!m_device->config().enableStateCache
+     || env::getEnvVar("DXVK_STATE_CACHE") == "0"
      || !m_device->gl().features.programBinary)
       return;
 

@@ -65,7 +65,7 @@ namespace dxvk::hud {
      * \brief Creates the HUD
      * 
      * Creates and initializes the HUD if the
-     * \c dxvk.hud option is set.
+     * \c DXVK_HUD environment variable is set.
      * \param [in] device The DXVK device
      * \returns HUD object, if it was created.
      */

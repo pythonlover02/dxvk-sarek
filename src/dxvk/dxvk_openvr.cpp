@@ -22,7 +22,9 @@ namespace dxvk {
   VrFunctions g_vrFunctions;
   VrInstance VrInstance::s_instance;
 
-  VrInstance:: VrInstance() { }
+  VrInstance:: VrInstance() {
+    m_no_vr = env::getEnvVar("DXVK_NO_VR") == "1";
+  }
   VrInstance::~VrInstance() { }
 
 
@@ -50,7 +52,7 @@ namespace dxvk {
   void VrInstance::initInstanceExtensions() {
     std::lock_guard<dxvk::mutex> lock(m_mutex);
 
-    if (m_initializedDevExt)
+    if (m_no_vr || m_initializedDevExt)
         return;
 
     if (!m_vr_key)
@@ -75,7 +77,7 @@ namespace dxvk {
   void VrInstance::initDeviceExtensions(const DxvkInstance* instance) {
     std::lock_guard<dxvk::mutex> lock(m_mutex);
 
-    if ((!m_vr_key && !m_compositor) || m_initializedDevExt)
+    if (m_no_vr || (!m_vr_key && !m_compositor) || m_initializedDevExt)
       return;
 
     for (uint32_t i = 0; instance->enumAdapters(i) != nullptr; i++) {

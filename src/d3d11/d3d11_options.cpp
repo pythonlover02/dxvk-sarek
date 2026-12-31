@@ -1,6 +1,9 @@
+#include <cstdlib>
 #include <unordered_map>
 
 #include "d3d11_options.h"
+
+#include "../util/util_env.h"
 
 namespace dxvk {
 
@@ -25,6 +28,18 @@ namespace dxvk {
     this->maxFrameLatency       = config.getOption<int32_t>("dxgi.maxFrameLatency", 0);
     this->maxFrameRate          = config.getOption<int32_t>("dxvk.maxFrameRate",
                                   config.getOption<int32_t>("dxgi.maxFrameRate", 0));
+
+    // The DXVK_FRAME_RATE environment variable takes precedence
+    std::string frameRate = env::getEnvVar("DXVK_FRAME_RATE");
+
+    if (!frameRate.empty()) {
+      char* end = nullptr;
+      long value = std::strtol(frameRate.c_str(), &end, 10);
+
+      if (end != frameRate.c_str())
+        this->maxFrameRate = int32_t(value);
+    }
+
     this->syncInterval          = config.getOption<int32_t>("dxgi.syncInterval", -1);
     this->tearFree              = config.getOption<Tristate>("dxgi.tearFree", Tristate::Auto);
     this->exposeDriverCommandLists = config.getOption<bool>("d3d11.exposeDriverCommandLists", true);

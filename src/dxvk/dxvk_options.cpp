@@ -65,6 +65,18 @@ namespace dxvk {
     hud                   = config.getOption<std::string>("dxvk.hud", "");
     hideIntegratedGraphics = config.getOption<bool>   ("dxvk.hideIntegratedGraphics", false);
     deviceFilter          = config.getOption<std::string>("dxvk.deviceFilter",        "");
+    strictMode            = config.getOption<bool>    ("dxvk.strictMode",             false);
+    shaderDumpPath        = config.getOption<std::string>("dxvk.shaderDumpPath",      "");
+
+    // The environment variables take precedence
+    if (env::getEnvVar("DXVK_SAREK_STRICT") == "1")
+      strictMode = true;
+
+    std::string dumpPath = env::getEnvVar("DXVK_SHADER_DUMP_PATH");
+
+    if (!dumpPath.empty())
+      shaderDumpPath = dumpPath;
+
     tilerMode             = config.getOption<Tristate>("dxvk.tilerMode",              Tristate::Auto);
     zeroMappedMemory      = config.getOption<bool>("dxvk.zeroMappedMemory", false);
     lowerSinCos           = config.getOption<Tristate>("dxvk.lowerSinCos",            Tristate::Auto);

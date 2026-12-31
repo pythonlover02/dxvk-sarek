@@ -326,7 +326,7 @@ namespace dxvk {
     // report belongs to us or to the driver. Passive and disabled
     // extensions keep their mode: nothing relies on them, so failing a
     // device over one would report nothing useful.
-    if (env::getEnvVar("DXVK_SAREK_STRICT") == "1") {
+    if (instance->options().strictMode) {
       Logger::warn("DxvkAdapter: Strict mode, optional extensions are required");
 
       for (auto* ext : devExtensionList) {
