@@ -24,7 +24,7 @@ dxso_dep = declare_dependency(
 )
 
 if get_option('enable_gl')
-  dxso_gl_lib = static_library('dxso_gl', dxso_src,
+  dxso_gl_lib = static_library('dxso_gl', dxso_src + files('dxso_glsl.cpp'),
     include_directories : [ dxvk_include_path ],
     cpp_args            : [ '-DDXVK_BACKEND_GL' ],
   )

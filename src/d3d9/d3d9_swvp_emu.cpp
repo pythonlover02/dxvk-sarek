@@ -5,6 +5,10 @@
 
 #include "../spirv/spirv_module.h"
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_glsl_writer.h"
+#endif
+
 namespace dxvk {
 
   // Doesn't compare everything, only what we use in SWVP.
@@ -301,6 +305,179 @@ namespace dxvk {
 
   };
 
+#ifdef DXVK_BACKEND_GL
+  /**
+   * \brief Software vertex processing shader in GLSL
+   *
+   * Same geometry shader as the SPIR-V one: it writes the
+   * vertices it gets to a buffer in the vertex layout.
+   */
+  class D3D9SWVPEmulatorGlslSource : public DxvkGlslSource {
+
+  public:
+
+    D3D9SWVPEmulatorGlslSource(const D3D9VertexDecl* pDecl)
+    : m_elements(pDecl->GetElements()), m_vertexSize(pDecl->GetSize()) {
+      for (auto& element : m_elements) {
+        DxsoSemantic semantic = { DxsoUsage(element.Usage), element.UsageIndex };
+
+        if (!isPosition(semantic))
+          m_inputMask |= 1u << RegisterLinkerSlot(semantic);
+      }
+    }
+
+    bool translate(const gl::GlslOptions& options, gl::GlslShader& result) const override {
+      gl::GlslWriter writer(GL_GEOMETRY_SHADER, options, result);
+
+      if (writer.legacy()) {
+        result.error = "Software vertex processing needs geometry shaders";
+        return false;
+      }
+
+      // This has to be more than zero even though
+      // the shader never emits a vertex
+      writer.decls() << "layout(points) in;\n";
+      writer.decls() << "layout(points, max_vertices = 1) out;\n";
+
+      uint32_t bufferSlot = getSWVPBufferSlot();
+      std::string block = "dxgl_sb" + std::to_string(bufferSlot);
+      std::string buffer = "dxgl_sbi" + std::to_string(bufferSlot) + ".m0";
+
+      writer.decls() << "layout(std430) buffer " << block << " {\n  uint m0[];\n} dxgl_sbi" << bufferSlot << ";\n";
+
+      gl::GlslResource res;
+      res.slot = bufferSlot;
+      res.kind = gl::GlslResourceKind::StorageBuffer;
+      res.name = block;
+      result.resources.push_back(res);
+
+      result.outputPrimitive = GL_POINTS;
+
+      // Offset of this vertex from the beginning of the buffer
+      writer.line("uint vertexOffset = " + std::to_string(m_vertexSize / sizeof(uint32_t)) + "u * uint(gl_PrimitiveIDIn);");
+
+      uint32_t index = 0;
+      std::set<uint32_t> declared;
+
+      for (auto& element : m_elements) {
+        DxsoSemantic semantic = { DxsoUsage(element.Usage), element.UsageIndex };
+
+        std::string value;
+
+        if (isPosition(semantic)) {
+          value = "gl_in[0].gl_Position";
+        } else {
+          uint32_t slot = RegisterLinkerSlot(semantic);
+
+          if (slot < 32 && (options.definedInputs & (1u << slot))) {
+            std::string name = options.inputPrefix + std::to_string(slot);
+
+            if (declared.insert(slot).second)
+              writer.decls() << "in vec4 " << name << "[];\n";
+
+            value = name + "[0]";
+          } else {
+            value = "vec4(0)";
+          }
+        }
+
+        Decltype elementInfo = ClassifyDecltype(D3DDECLTYPE(element.Type));
+
+        if (elementInfo.Class == DecltypeClass::Dec) {
+          Logger::warn("Encountered DEC3/UDEC3N class, ignoring...");
+          continue;
+        }
+
+        uint32_t count = elementInfo.VectorCount;
+        std::string components = (elementInfo.Flags & DecltypeFlags::ReverseRGB)
+          ? std::string("zyxw").substr(0, count)
+          : std::string("xyzw").substr(0, count);
+
+        std::string v = "v" + std::to_string(index++);
+        std::string vecType = count == 1 ? "float" : "vec" + std::to_string(count);
+
+        writer.line(vecType + " " + v + " = (" + value + ")." + components + ";");
+
+        if (elementInfo.Flags & DecltypeFlags::Normalize)
+          writer.line(v + " = " + v + " * 255.0;");
+
+        bool isSigned = elementInfo.Flags & DecltypeFlags::Signed;
+
+        // Each element becomes dwords in the vertex layout
+        std::vector<std::string> dwords;
+
+        auto component = [&] (uint32_t c) {
+          return count == 1 ? v : v + "." + "xyzw"[c];
+        };
+
+        auto integer = [&] (uint32_t c, uint32_t mask) {
+          std::string i = isSigned
+            ? "uint(int(" + component(c) + "))"
+            : "uint(" + component(c) + ")";
+          return "(" + i + " & " + std::to_string(mask) + "u)";
+        };
+
+        switch (elementInfo.Class) {
+          case DecltypeClass::Float:
+            for (uint32_t c = 0; c < count; c++)
+              dwords.push_back("floatBitsToUint(" + component(c) + ")");
+            break;
+
+          case DecltypeClass::Byte:
+            dwords.push_back(integer(0, 0xff) + " | (" + integer(1, 0xff) + " << 8) | ("
+              + integer(2, 0xff) + " << 16) | (" + integer(3, 0xff) + " << 24)");
+            break;
+
+          case DecltypeClass::Short:
+            for (uint32_t c = 0; c < count; c += 2)
+              dwords.push_back(integer(c, 0xffff) + " | (" + integer(c + 1, 0xffff) + " << 16)");
+            break;
+
+          case DecltypeClass::Half:
+            writer.require("GL_ARB_shading_language_packing");
+
+            for (uint32_t c = 0; c < count; c += 2)
+              dwords.push_back("packHalf2x16(vec2(" + component(c) + ", " + component(c + 1) + "))");
+            break;
+
+          case DecltypeClass::Dec:
+            break;
+        }
+
+        uint32_t offset = element.Offset / sizeof(uint32_t);
+
+        for (uint32_t i = 0; i < dwords.size(); i++)
+          writer.line(buffer + "[vertexOffset + " + std::to_string(offset + i) + "u] = " + dwords[i] + ";");
+      }
+
+      writer.finish();
+      return result.error.empty();
+    }
+
+    gl::GlslStageInfo stageInfo() const override {
+      gl::GlslStageInfo info;
+      info.inputMask = m_inputMask;
+      return info;
+    }
+
+    uint32_t inputMask() const {
+      return m_inputMask;
+    }
+
+  private:
+
+    D3D9VertexElements m_elements;
+    uint32_t           m_vertexSize;
+    uint32_t           m_inputMask = 0u;
+
+    static bool isPosition(DxsoSemantic semantic) {
+      return (semantic.usage == DxsoUsage::Position || semantic.usage == DxsoUsage::PositionT)
+          && semantic.usageIndex == 0;
+    }
+
+  };
+#endif
+
   Rc<DxvkShader> D3D9SWVPEmulator::GetShaderModule(D3D9DeviceEx* pDevice, const D3D9VertexDecl* pDecl) {
     auto& elements = pDecl->GetElements();
 
@@ -320,9 +497,28 @@ namespace dxvk {
     
     // This shader has not been compiled yet, so we have to create a
     // new module. This takes a while, so we won't lock the structure.
+#ifdef DXVK_BACKEND_GL
+    Rc<D3D9SWVPEmulatorGlslSource> source = new D3D9SWVPEmulatorGlslSource(pDecl);
+
+    DxvkResourceSlot bufferResource;
+    bufferResource.slot   = getSWVPBufferSlot();
+    bufferResource.type   = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bufferResource.view   = VK_IMAGE_VIEW_TYPE_MAX_ENUM;
+    bufferResource.access = VK_ACCESS_SHADER_WRITE_BIT;
+
+    DxvkShaderCreateInfo info;
+    info.stage = VK_SHADER_STAGE_GEOMETRY_BIT;
+    info.resourceSlotCount = 1;
+    info.resourceSlots = &bufferResource;
+    info.inputMask = source->inputMask();
+
+    Rc<DxvkShader> shader = new DxvkShader(info, SpirvCodeBuffer());
+    shader->setGlslSource(source);
+#else
     D3D9SWVPEmulatorGenerator generator(name);
     generator.compile(pDecl);
     Rc<DxvkShader> shader = generator.finalize();
+#endif
 
     shader->setShaderKey(key);
     pDevice->GetDXVKDevice()->registerShader(shader);

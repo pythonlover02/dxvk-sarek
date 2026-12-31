@@ -2,6 +2,10 @@
 #include "dxbc_compiler.h"
 #include "dxbc_module.h"
 
+#ifdef DXVK_BACKEND_GL
+#include "dxbc_glsl.h"
+#endif
+
 namespace dxvk {
   
   DxbcModule::DxbcModule(DxbcReader& reader)
@@ -46,6 +50,11 @@ namespace dxvk {
     if (m_shexChunk == nullptr)
       throw DxvkError("DxbcModule::compile: No SHDR/SHEX chunk");
     
+#ifdef DXVK_BACKEND_GL
+    // The GL backend translates the bytecode to GLSL when a program links
+    return createDxbcGlslShader(makeGlslInput(moduleInfo, fileName, false));
+#endif
+
     DxbcAnalysisInfo analysisInfo;
     
     DxbcAnalyzer analyzer(moduleInfo,
@@ -73,6 +82,10 @@ namespace dxvk {
     if (m_shexChunk == nullptr)
       throw DxvkError("DxbcModule::compile: No SHDR/SHEX chunk");
     
+#ifdef DXVK_BACKEND_GL
+    return createDxbcGlslShader(makeGlslInput(moduleInfo, fileName, true));
+#endif
+
     DxbcAnalysisInfo analysisInfo;
 
     DxbcCompiler compiler(
@@ -84,6 +97,43 @@ namespace dxvk {
     compiler.processXfbPassthrough();
     return compiler.finalize();
   }
+
+
+#ifdef DXVK_BACKEND_GL
+  std::shared_ptr<DxbcGlslInput> DxbcModule::makeGlslInput(
+    const DxbcModuleInfo& moduleInfo,
+    const std::string&    fileName,
+          bool            passthrough) const {
+    auto input = std::make_shared<DxbcGlslInput>();
+    input->fileName    = fileName;
+    input->options     = moduleInfo.options;
+    input->programInfo = m_shexChunk->programInfo();
+    input->isgn        = m_isgnChunk;
+    input->osgn        = m_osgnChunk;
+    input->psgn        = m_psgnChunk;
+    input->shex        = m_shexChunk;
+    input->passthrough = passthrough;
+
+    if (moduleInfo.tess) {
+      input->hasTess = true;
+      input->tess = *moduleInfo.tess;
+    }
+
+    // Semantic names point into data the caller owns
+    if (moduleInfo.xfb) {
+      input->hasXfb = true;
+      input->xfb = *moduleInfo.xfb;
+      input->xfbNames.resize(input->xfb.entryCount);
+
+      for (uint32_t i = 0; i < input->xfb.entryCount; i++) {
+        input->xfbNames[i] = moduleInfo.xfb->entries[i].semanticName;
+        input->xfb.entries[i].semanticName = input->xfbNames[i].c_str();
+      }
+    }
+
+    return input;
+  }
+#endif
 
 
   void DxbcModule::runAnalyzer(

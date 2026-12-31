@@ -2576,6 +2576,11 @@ namespace dxvk {
 
     std::string name = str::format("FF_", shaderKey.toString());
 
+#ifdef DXVK_BACKEND_GL
+    m_shader = CompileFixedFunctionGlsl(Key,
+      D3D9FixedFunctionOptions(pDevice->GetDXVKDevice(), pDevice->GetOptions()),
+      m_isgn);
+#else
     D3D9FFShaderCompiler compiler(
       pDevice->GetDXVKDevice(),
       Key, name,
@@ -2583,6 +2588,7 @@ namespace dxvk {
 
     m_shader = compiler.compile();
     m_isgn   = compiler.isgn();
+#endif
 
     Dump(pDevice, Key, name);
 
@@ -2599,6 +2605,11 @@ namespace dxvk {
 
     std::string name = str::format("FF_", shaderKey.toString());
 
+#ifdef DXVK_BACKEND_GL
+    m_shader = CompileFixedFunctionGlsl(Key,
+      D3D9FixedFunctionOptions(pDevice->GetDXVKDevice(), pDevice->GetOptions()),
+      m_isgn);
+#else
     D3D9FFShaderCompiler compiler(
       pDevice->GetDXVKDevice(),
       Key, name,
@@ -2606,6 +2617,7 @@ namespace dxvk {
 
     m_shader = compiler.compile();
     m_isgn   = compiler.isgn();
+#endif
 
     Dump(pDevice, Key, name);
 

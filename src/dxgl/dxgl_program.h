@@ -223,6 +223,8 @@ namespace dxvk {
 
     const std::vector<uint32_t>& getSpirv(DxvkShader* shader);
 
+    gl::GlslStageInfo getStageInfo(DxvkShader* shader);
+
     bool translate(DxvkShader* shader, const GlProgramKey& key,
       const GlStageOptions& stageOptions, gl::GlslShader& result);
 

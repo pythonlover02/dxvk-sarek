@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "../dxvk/dxvk_shader.h"
 
 #include "dxbc_chunk_isgn.h"
@@ -16,6 +18,7 @@ namespace dxvk {
   
   class DxbcAnalyzer;
   class DxbcCompiler;
+  struct DxbcGlslInput;
   
   /**
    * \brief DXBC shader module
@@ -75,6 +78,13 @@ namespace dxvk {
       const std::string&    fileName) const;
     
   private:
+
+#ifdef DXVK_BACKEND_GL
+    std::shared_ptr<DxbcGlslInput> makeGlslInput(
+      const DxbcModuleInfo& moduleInfo,
+      const std::string&    fileName,
+            bool            passthrough) const;
+#endif
     
     DxbcHeader   m_header;
     

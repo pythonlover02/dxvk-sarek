@@ -3,6 +3,10 @@
 #include "dxso_code.h"
 #include "dxso_compiler.h"
 
+#ifdef DXVK_BACKEND_GL
+#include "dxso_glsl.h"
+#endif
+
 #include <memory>
 
 namespace dxvk {
@@ -26,12 +30,43 @@ namespace dxvk {
     const std::string&        fileName,
     const DxsoAnalysisInfo&   analysis,
     const D3D9ConstantLayout& layout) {
+#ifdef DXVK_BACKEND_GL
+    // The GL backend translates the bytecode to GLSL when a program
+    // links, so keep a copy of the code that outlives the reader
+    auto input = std::make_shared<DxsoGlslInput>();
+    input->fileName    = fileName;
+    input->moduleInfo  = moduleInfo;
+    input->programInfo = m_header.info();
+    input->analysis    = analysis;
+    input->layout      = layout;
+
+    DxsoCodeIter start = m_code.iter();
+    DxsoCodeIter end   = start;
+
+    DxsoDecodeContext decoder(m_header.info());
+
+    while (decoder.decodeInstruction(end))
+      continue;
+
+    // The decoder stops after reading the end token
+    input->code.assign(start.ptrAt(0), end.ptrAt(0));
+
+    auto compiler = std::make_unique<DxsoGlslCompiler>(
+      input, nullptr, nullptr, false);
+
+    DxsoCodeIter iter(input->code.data());
+    DxsoDecodeContext compileDecoder(m_header.info());
+
+    while (compileDecoder.decodeInstruction(iter))
+      compiler->processInstruction(compileDecoder.getInstructionContext());
+#else
     auto compiler = std::make_unique<DxsoCompiler>(
       fileName, moduleInfo,
       m_header.info(), analysis,
       layout);
 
     this->runCompiler(*compiler, m_code.iter());
+#endif
     m_isgn = compiler->isgn();
 
     m_meta            = compiler->meta();

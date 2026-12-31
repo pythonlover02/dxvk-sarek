@@ -2490,33 +2490,8 @@ namespace dxvk::gl {
       /// Format qualifier for an image unit format, null if there is
       /// none or it does not fit the component type of the image
       const char* storageImageQualifier(uint32_t unitFormat, const SpvType& sampled) const {
-        struct Entry { GLenum format; const char* name; int kind; };
-
-        // Kind 0 is float or normalized, 1 signed and 2 unsigned integer
-        static const Entry s_entries[] = {
-          { GL_RGBA32F, "rgba32f", 0 }, { GL_RGBA16F, "rgba16f", 0 }, { GL_RG32F, "rg32f", 0 },
-          { GL_RG16F, "rg16f", 0 }, { GL_R11F_G11F_B10F, "r11f_g11f_b10f", 0 }, { GL_R32F, "r32f", 0 },
-          { GL_R16F, "r16f", 0 }, { GL_RGBA16, "rgba16", 0 }, { GL_RGB10_A2, "rgb10_a2", 0 },
-          { GL_RGBA8, "rgba8", 0 }, { GL_RG16, "rg16", 0 }, { GL_RG8, "rg8", 0 }, { GL_R16, "r16", 0 },
-          { GL_R8, "r8", 0 }, { GL_RGBA16_SNORM, "rgba16_snorm", 0 }, { GL_RGBA8_SNORM, "rgba8_snorm", 0 },
-          { GL_RG16_SNORM, "rg16_snorm", 0 }, { GL_RG8_SNORM, "rg8_snorm", 0 }, { GL_R16_SNORM, "r16_snorm", 0 },
-          { GL_R8_SNORM, "r8_snorm", 0 },
-          { GL_RGBA32I, "rgba32i", 1 }, { GL_RGBA16I, "rgba16i", 1 }, { GL_RGBA8I, "rgba8i", 1 },
-          { GL_RG32I, "rg32i", 1 }, { GL_RG16I, "rg16i", 1 }, { GL_RG8I, "rg8i", 1 }, { GL_R32I, "r32i", 1 },
-          { GL_R16I, "r16i", 1 }, { GL_R8I, "r8i", 1 },
-          { GL_RGBA32UI, "rgba32ui", 2 }, { GL_RGBA16UI, "rgba16ui", 2 }, { GL_RGB10_A2UI, "rgb10_a2ui", 2 },
-          { GL_RGBA8UI, "rgba8ui", 2 }, { GL_RG32UI, "rg32ui", 2 }, { GL_RG16UI, "rg16ui", 2 },
-          { GL_RG8UI, "rg8ui", 2 }, { GL_R32UI, "r32ui", 2 }, { GL_R16UI, "r16ui", 2 }, { GL_R8UI, "r8ui", 2 },
-        };
-
         int kind = sampled.op == spv::OpTypeFloat ? 0 : (sampled.sign ? 1 : 2);
-
-        for (const auto& e : s_entries) {
-          if (e.format == unitFormat)
-            return e.kind == kind ? e.name : nullptr;
-        }
-
-        return nullptr;
+        return glslImageFormatQualifier(unitFormat, kind);
       }
 
 
@@ -4365,42 +4340,14 @@ namespace dxvk::gl {
       /// their bytes, so every bit of the memory comes through.
       std::string convertTexel(const std::string& value, const std::string& code, bool integer) {
         if (integer) {
-          if (!std::exchange(m_texelHelperU, true)) {
-            m_decls << "uvec4 dxgl_texel_u(uvec4 v, int c) {\n"
-                       "  if ((c & 15) != 6) return v;\n"
-                       "  uint w = v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);\n"
-                       "  return uvec4(w, w >> 10, w >> 20, w >> 30) & uvec4(1023u, 1023u, 1023u, 3u);\n"
-                       "}\n";
-          }
+          if (!std::exchange(m_texelHelperU, true))
+            m_decls << glslTexelHelper(true);
 
           return "dxgl_texel_u(" + value + ", " + code + ")";
         }
 
-        if (!std::exchange(m_texelHelper, true)) {
-          m_decls << "float dxgl_ufloat(uint x, uint mbits) {\n"
-                     "  uint e = x >> mbits;\n"
-                     "  float m = float(x & ((1u << mbits) - 1u)) / float(1u << mbits);\n"
-                     "  if (e == 0u) return m * exp2(-14.0);\n"
-                     "  if (e == 31u) return uintBitsToFloat(m != 0.0 ? 0x7fc00000u : 0x7f800000u);\n"
-                     "  return exp2(float(e) - 15.0) * (1.0 + m);\n"
-                     "}\n"
-                     "vec4 dxgl_texel(vec4 v, int c) {\n"
-                     "  int n = c >> 4;\n"
-                     "  c &= 15;\n"
-                     "  if (c == 0) return v;\n"
-                     "  if (c == 3) return v.bgra;\n"
-                     "  if (c <= 2) {\n"
-                     "    float m = c == 1 ? 255.0 : 65535.0;\n"
-                     "    vec4 b = floor(v * m + 0.5);\n"
-                     "    b -= step(vec4(0.5 * m), b) * (m + 1.0);\n"
-                     "    return mix(v, max(b / floor(0.5 * m), vec4(-1.0)), lessThan(ivec4(0, 1, 2, 3), ivec4(n)));\n"
-                     "  }\n"
-                     "  uvec4 b = uvec4(v * 255.0 + 0.5);\n"
-                     "  uint w = b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);\n"
-                     "  if (c == 4) return vec4(uvec4(w, w >> 10, w >> 20, w >> 30) & uvec4(1023u, 1023u, 1023u, 3u)) / vec4(1023.0, 1023.0, 1023.0, 3.0);\n"
-                     "  return vec4(dxgl_ufloat(w & 0x7ffu, 6u), dxgl_ufloat((w >> 11) & 0x7ffu, 6u), dxgl_ufloat(w >> 22, 5u), 1.0);\n"
-                     "}\n";
-        }
+        if (!std::exchange(m_texelHelper, true))
+          m_decls << glslTexelHelper(false);
 
         return "dxgl_texel(" + value + ", " + code + ")";
       }

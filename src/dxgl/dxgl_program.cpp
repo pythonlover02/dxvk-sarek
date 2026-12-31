@@ -89,15 +89,11 @@ namespace dxvk {
 
       GlStageOptions stage;
 
-      if (key.fs) {
-        const auto& code = getSpirv(key.fs);
-        stage.fragmentInfo = gl::scanStage(code.data(), code.size());
-      }
+      if (key.fs)
+        stage.fragmentInfo = getStageInfo(key.fs);
 
-      if (key.tcs) {
-        const auto& code = getSpirv(key.tcs);
-        stage.hullInfo = gl::scanStage(code.data(), code.size());
-      }
+      if (key.tcs)
+        stage.hullInfo = getStageInfo(key.tcs);
 
       std::string prefix;
       uint32_t provided = 0;
@@ -107,10 +103,8 @@ namespace dxvk {
       // GL attribute limit of them fit whatever their locations are.
       uint32_t vsInputs = 0;
 
-      if (key.vs) {
-        const auto& code = getSpirv(key.vs);
-        vsInputs = key.vsInputMask & gl::scanStage(code.data(), code.size()).inputMask;
-      }
+      if (key.vs)
+        vsInputs = key.vsInputMask & getStageInfo(key.vs).inputMask;
 
       result->vsInputMask = vsInputs;
 
@@ -232,6 +226,15 @@ namespace dxvk {
   }
 
 
+  gl::GlslStageInfo GlProgramCache::getStageInfo(DxvkShader* shader) {
+    if (shader->glslSource() != nullptr)
+      return shader->glslSource()->stageInfo();
+
+    const auto& code = getSpirv(shader);
+    return gl::scanStage(code.data(), code.size());
+  }
+
+
   void GlProgramCache::setupXfb(GlProgram& program, const gl::GlslShader& shader, DxvkShader* source) {
     if (shader.xfbOutputs.empty())
       return;
@@ -256,7 +259,6 @@ namespace dxvk {
   bool GlProgramCache::translate(DxvkShader* shader, const GlProgramKey& key,
       const GlStageOptions& stageOptions, gl::GlslShader& result) {
     const gl::Functions& gl = m_device->gl();
-    const std::vector<uint32_t>& code = getSpirv(shader);
     const DxvkShaderCreateInfo& info = shader->info();
 
     gl::GlslOptions options;
@@ -339,7 +341,16 @@ namespace dxvk {
       options.specValues.emplace_back(uint32_t(DxvkSpecConstantId::ColorComponentMappings) + i, swizzle);
     }
 
-    if (!gl::translateSpirvToGlsl(code.data(), code.size(), options, result)) {
+    bool translated;
+
+    if (shader->glslSource() != nullptr) {
+      translated = shader->glslSource()->translate(options, result);
+    } else {
+      const std::vector<uint32_t>& code = getSpirv(shader);
+      translated = gl::translateSpirvToGlsl(code.data(), code.size(), options, result);
+    }
+
+    if (!translated) {
       Logger::err(str::format("GL: Failed to translate ", shader->debugName(), ": ", result.error));
       return false;
     }

@@ -10,6 +10,7 @@ dxgl_src = files([
   'dxgl_fence.cpp',
   'dxgl_format.cpp',
   'dxgl_gl.cpp',
+  'dxgl_glsl_writer.cpp',
   'dxgl_hud_renderer.cpp',
   'dxgl_image.cpp',
   'dxgl_instance.cpp',

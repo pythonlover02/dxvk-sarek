@@ -44,6 +44,10 @@ d3d9_src = [
   'd3d9_bridge.cpp'
 ]
 
+d3d9_gl_src = [
+  'd3d9_fixed_function_glsl.cpp',
+]
+
 d3d9_dll = shared_library('d3d9'+dll_ext, d3d9_src, glsl_generator.process(d3d9_shaders), d3d9_res,
   name_prefix         : '',
   dependencies        : [ dxso_dep, dxvk_dep, loader_dep ],
@@ -53,7 +57,7 @@ d3d9_dll = shared_library('d3d9'+dll_ext, d3d9_src, glsl_generator.process(d3d9_
 )
 
 if get_option('enable_gl')
-  d3d9_gl_dll = shared_library('d3d9_gl'+dll_ext, d3d9_src, glsl_generator.process(d3d9_shaders), d3d9_res,
+  d3d9_gl_dll = shared_library('d3d9_gl'+dll_ext, d3d9_src + d3d9_gl_src, glsl_generator.process(d3d9_shaders), d3d9_res,
     name_prefix         : '',
     dependencies        : [ dxso_gl_dep, dxgl_dep ],
     include_directories : dxvk_include_path,

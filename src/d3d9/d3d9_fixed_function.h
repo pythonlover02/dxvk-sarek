@@ -264,6 +264,19 @@ namespace dxvk {
   };
 
 
+#ifdef DXVK_BACKEND_GL
+  // Fixed function shaders as GLSL, for the GL backend
+  Rc<DxvkShader> CompileFixedFunctionGlsl(
+    const D3D9FFShaderKeyVS&        key,
+    const D3D9FixedFunctionOptions& options,
+          DxsoIsgn&                 isgn);
+
+  Rc<DxvkShader> CompileFixedFunctionGlsl(
+    const D3D9FFShaderKeyFS&        key,
+    const D3D9FixedFunctionOptions& options,
+          DxsoIsgn&                 isgn);
+#endif
+
   inline const DxsoIsgn& GetFixedFunctionIsgn() {
     extern DxsoIsgn g_ffIsgn;
 
