@@ -714,11 +714,10 @@ namespace dxvk::gl {
 
   std::string GlslWriter::positionFixupCode(const std::string& indent) {
     std::string code = indent + "gl_Position.xy += dxgl_pos_fixup.xy * gl_Position.w;\n";
+    code += indent + "gl_Position.y *= dxgl_pos_fixup.z;\n";
 
-    if (!m_options.clipControl) {
-      code += indent + "gl_Position.y = -gl_Position.y;\n";
+    if (!m_options.clipControl)
       code += indent + "gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n";
-    }
 
     if (m_stage == GL_GEOMETRY_SHADER)
       m_manualPosFixup = true;

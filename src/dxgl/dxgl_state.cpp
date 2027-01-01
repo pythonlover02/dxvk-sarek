@@ -384,6 +384,9 @@ namespace dxvk {
     if (gl.features.clipControl)
       gl.glClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
 
+    // Until a viewport is set, flip y like a negative height viewport
+    m_posFixup[2] = gl.features.clipControl ? 1.0f : -1.0f;
+
     // The global switch overrides the per sampler one, so only use
     // it when samplers cannot choose for themselves
     if (gl.features.seamlessCubeMap && !gl.features.seamlessCubeMapPerTexture)
@@ -1506,7 +1509,7 @@ namespace dxvk {
     }
 
     // With the upper left origin the winding is the same as on Vulkan.
-    // Without clip control the vertex shader flips y, which flips it.
+    // The lower left origin without clip control flips it.
     bool ccw = rs.frontFace == VK_FRONT_FACE_COUNTER_CLOCKWISE;
 
     if (!gl.features.clipControl)
@@ -1625,12 +1628,17 @@ namespace dxvk {
     const VkViewport& vp = viewports[0];
     const VkRect2D& sc = scissors[0];
 
-    // The y flip comes from clip space here, so undo the negative
-    // height the frontend uses.
+    // GL takes no negative heights. The upper left origin already gives
+    // the flip of the negative heights the D3D frontends use, so the
+    // vertex shader flips y for positive heights. Without clip control
+    // it is the other way around.
     float x = vp.x;
     float y = vp.height < 0.0f ? vp.y + vp.height : vp.y;
     float w = vp.width;
     float h = std::abs(vp.height);
+
+    float flip = vp.height < 0.0f ? 1.0f : -1.0f;
+    m_posFixup[2] = gl.features.clipControl ? flip : -flip;
 
     if (gl.features.viewportArray) {
       // Float viewports, so the edges clip where Vulkan clips them
@@ -1645,7 +1653,7 @@ namespace dxvk {
 
       ::glViewport(GLint(ox), GLint(oy), GLsizei(std::max(w, 1.0f)), GLsizei(std::max(h, 1.0f)));
       m_posFixup[0] =  2.0f * (x - ox) / std::max(w, 1.0f);
-      m_posFixup[1] = -2.0f * (y - oy) / std::max(h, 1.0f);
+      m_posFixup[1] = -2.0f * flip * (y - oy) / std::max(h, 1.0f);
     }
 
     ::glDepthRange(vp.minDepth, vp.maxDepth);
