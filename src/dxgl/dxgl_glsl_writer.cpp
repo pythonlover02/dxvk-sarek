@@ -320,8 +320,8 @@ namespace dxvk::gl {
 
 
   std::string GlslWriter::storageFloat(uint32_t slot, const std::string& index) {
-    // Without storage buffers, read only ones are plain uniform arrays
-    // as large as a uniform block, like the SPIR-V translator does
+    // Without storage buffers, read only ones are plain uniform
+    // arrays as large as a uniform block
     if (!storageBuffers())
       return uniformArray(slot, m_options.maxUniformBlockSize / 16, false, index, true);
 
@@ -343,20 +343,31 @@ namespace dxvk::gl {
 
 
   std::string GlslWriter::pushFloat(uint32_t byteOffset, uint32_t components) {
+    m_result.pushUsesFloat = true;
+    return pushValue("dxgl_pc_f", "vec", byteOffset, components);
+  }
+
+
+  std::string GlslWriter::pushInt(uint32_t byteOffset, uint32_t components) {
+    m_result.pushUsesInt = true;
+    return pushValue("dxgl_pc_i", "ivec", byteOffset, components);
+  }
+
+
+  std::string GlslWriter::pushValue(const char* array, const char* vecType, uint32_t byteOffset, uint32_t components) {
     // Both stages declare this array and GL wants them to match,
     // so always cover the whole push constant range.
     m_result.pushVec4Count = std::max(m_result.pushVec4Count, std::max(8u, (byteOffset + 4 * components + 15) / 16));
-    m_result.pushUsesFloat = true;
 
     uint32_t component = (byteOffset % 16) / 4;
-    std::string base = "dxgl_pc_f[" + std::to_string(byteOffset / 16) + "]";
+    std::string base = std::string(array) + "[" + std::to_string(byteOffset / 16) + "]";
 
     // Values that cross a vec4 boundary take their parts from both
     if (component + components > 4) {
-      std::string next = "dxgl_pc_f[" + std::to_string(byteOffset / 16 + 1) + "]";
+      std::string next = std::string(array) + "[" + std::to_string(byteOffset / 16 + 1) + "]";
       std::string first = std::string(".") + std::string("xyzw").substr(component, 4 - component);
       std::string second = std::string(".") + std::string("xyzw").substr(0, component + components - 4);
-      return "vec" + std::to_string(components) + "(" + base + first + ", " + next + second + ")";
+      return vecType + std::to_string(components) + "(" + base + first + ", " + next + second + ")";
     }
 
     return base + "." + std::string("xyzw").substr(component, components);
@@ -614,6 +625,9 @@ namespace dxvk::gl {
 
     if (m_result.pushVec4Count && m_result.pushUsesFloat)
       source << "uniform vec4 dxgl_pc_f[" << m_result.pushVec4Count << "];\n";
+
+    if (m_result.pushVec4Count && m_result.pushUsesInt)
+      source << "uniform ivec4 dxgl_pc_i[" << m_result.pushVec4Count << "];\n";
 
     for (const auto& res : m_result.resources) {
       if (res.kind == GlslResourceKind::UniformArray) {

@@ -7,7 +7,9 @@
 #include "../dxvk/dxvk_hash.h"
 #include "../dxvk/dxvk_spec_const.h"
 
+#ifndef DXVK_BACKEND_GL
 #include "../spirv/spirv_module.h"
+#endif
 
 #include <cfloat>
 
@@ -20,6 +22,7 @@ namespace dxvk {
     splitSamplerSlots = options->splitSamplerSlots;
   }
 
+#ifndef DXVK_BACKEND_GL
   uint32_t DoFixedFunctionFog(SpirvModule& spvModule, const D3D9FogContext& fogCtx) {
     uint32_t floatType  = spvModule.defFloatType(32);
     uint32_t uint32Type = spvModule.defIntType(32, 0);
@@ -2566,6 +2569,7 @@ namespace dxvk {
     matrix = m_module.opTranspose(matType, matrix);
     return emitMatrixTimesVector(colCount, rowCount, matrix, vector);
   }
+#endif
 
 
   D3D9FFShader::D3D9FFShader(

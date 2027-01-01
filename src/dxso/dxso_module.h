@@ -64,9 +64,11 @@ namespace dxvk {
 
   private:
 
+#ifndef DXVK_BACKEND_GL
     void runCompiler(
             DxsoCompiler&       compiler,
             DxsoCodeIter        iter) const;
+#endif
 
     void runAnalyzer(
             DxsoAnalyzer&       analyzer,

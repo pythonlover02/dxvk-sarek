@@ -1,9 +1,10 @@
 #include "dxbc_analysis.h"
-#include "dxbc_compiler.h"
 #include "dxbc_module.h"
 
 #ifdef DXVK_BACKEND_GL
 #include "dxbc_glsl.h"
+#else
+#include "dxbc_compiler.h"
 #endif
 
 namespace dxvk {
@@ -53,8 +54,7 @@ namespace dxvk {
 #ifdef DXVK_BACKEND_GL
     // The GL backend translates the bytecode to GLSL when a program links
     return createDxbcGlslShader(makeGlslInput(moduleInfo, fileName, false));
-#endif
-
+#else
     DxbcAnalysisInfo analysisInfo;
     
     DxbcAnalyzer analyzer(moduleInfo,
@@ -73,6 +73,7 @@ namespace dxvk {
     this->runCompiler(compiler, m_shexChunk->slice());
     
     return compiler.finalize();
+#endif
   }
   
   
@@ -84,8 +85,7 @@ namespace dxvk {
     
 #ifdef DXVK_BACKEND_GL
     return createDxbcGlslShader(makeGlslInput(moduleInfo, fileName, true));
-#endif
-
+#else
     DxbcAnalysisInfo analysisInfo;
 
     DxbcCompiler compiler(
@@ -96,6 +96,7 @@ namespace dxvk {
     
     compiler.processXfbPassthrough();
     return compiler.finalize();
+#endif
   }
 
 
@@ -133,9 +134,7 @@ namespace dxvk {
 
     return input;
   }
-#endif
-
-
+#else
   void DxbcModule::runAnalyzer(
           DxbcAnalyzer&       analyzer,
           DxbcCodeSlice       slice) const {
@@ -162,5 +161,6 @@ namespace dxvk {
         decoder.getInstruction());
     }
   }
+#endif
   
 }

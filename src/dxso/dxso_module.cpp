@@ -1,10 +1,11 @@
 #include "dxso_module.h"
 
 #include "dxso_code.h"
-#include "dxso_compiler.h"
 
 #ifdef DXVK_BACKEND_GL
 #include "dxso_glsl.h"
+#else
+#include "dxso_compiler.h"
 #endif
 
 #include <memory>
@@ -113,6 +114,7 @@ namespace dxvk {
     analyzer.finalize(tokenCount);
   }
 
+#ifndef DXVK_BACKEND_GL
   void DxsoModule::runCompiler(
           DxsoCompiler&       compiler,
           DxsoCodeIter        iter) const {
@@ -122,5 +124,6 @@ namespace dxvk {
       compiler.processInstruction(
         decoder.getInstructionContext());
   }
+#endif
 
 }

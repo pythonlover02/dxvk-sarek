@@ -39,7 +39,13 @@ namespace dxvk {
 
     void InitShaders();
 
+#ifdef DXVK_BACKEND_GL
+    Rc<DxvkShader> InitShader(D3D9ConversionFormat type);
+#else
     Rc<DxvkShader> InitShader(SpirvCodeBuffer code);
+#endif
+
+    static DxvkShaderCreateInfo GetShaderInfo();
 
     void FlushInternal();
 

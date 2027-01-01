@@ -93,6 +93,7 @@ namespace dxvk {
     Rc<DxbcIsgn> m_psgnChunk;
     Rc<DxbcShex> m_shexChunk;
     
+#ifndef DXVK_BACKEND_GL
     void runAnalyzer(
             DxbcAnalyzer&       analyzer,
             DxbcCodeSlice       slice) const;
@@ -100,6 +101,7 @@ namespace dxvk {
     void runCompiler(
             DxbcCompiler&       compiler,
             DxbcCodeSlice       slice) const;
+#endif
     
   };
   

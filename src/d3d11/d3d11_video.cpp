@@ -4,10 +4,131 @@
 #include "d3d11_context_imm.h"
 #include "d3d11_video.h"
 
+#ifdef DXVK_BACKEND_GL
+#include "../dxgl/dxgl_glsl_writer.h"
+#else
 #include <d3d11_video_blit_frag.h>
 #include <d3d11_video_blit_vert.h>
+#endif
 
 namespace dxvk {
+
+#ifdef DXVK_BACKEND_GL
+  namespace {
+
+    /// GLSL of the video blit vertex shader, d3d11_video_blit_vert.vert
+    class D3D11VideoBlitVsGlsl : public DxvkGlslSource {
+
+    public:
+
+      bool translate(const gl::GlslOptions& options, gl::GlslShader& result) const override {
+        gl::GlslWriter writer(GL_VERTEX_SHADER, options, result);
+
+        if (writer.legacy()) {
+          result.error = "Video processing needs the main mode";
+          return false;
+        }
+
+        std::string texcoord = writer.varyingOut(0);
+
+        writer.line("vec2 coord = vec2(");
+        writer.line("  float(gl_VertexID & 1) * 2.0,");
+        writer.line("  float(gl_VertexID & 2));");
+        writer.line("");
+        writer.line(texcoord + " = vec4(coord, 0.0, 0.0);");
+        writer.line("gl_Position = vec4(-1.0 + 2.0 * coord, 0.0, 1.0);");
+
+        writer.writesPosition();
+        writer.finish();
+        return true;
+      }
+
+      gl::GlslStageInfo stageInfo() const override {
+        return gl::GlslStageInfo();
+      }
+
+    };
+
+
+    /// GLSL of the video blit fragment shader, d3d11_video_blit_frag.frag
+    class D3D11VideoBlitFsGlsl : public DxvkGlslSource {
+
+    public:
+
+      bool translate(const gl::GlslOptions& options, gl::GlslShader& result) const override {
+        gl::GlslWriter writer(GL_FRAGMENT_SHADER, options, result);
+
+        if (writer.legacy()) {
+          result.error = "Video processing needs the main mode";
+          return false;
+        }
+
+        // Spec constant 3 is the slot of the chroma image, which is
+        // zero while that slot is unbound, like on Vulkan
+        bool planar = writer.specValue(3, 1) != 0;
+
+        // The uniform buffer, in vec4 units:
+        // 0..2 color matrix rows, 3 coord matrix columns 1 and 2,
+        // 4 coord matrix column 3, y_min and y_max
+        auto ubo = [&] (uint32_t index) {
+          return writer.uniformFloat(0, 5, std::to_string(index));
+        };
+
+        auto sample = [&] (uint32_t imageSlot, const std::string& coord) {
+          gl::GlslSample s;
+          s.sampler = writer.combinedSampler(imageSlot, 1, "sampler2D", GL_TEXTURE_2D);
+          s.target  = GL_TEXTURE_2D;
+          s.coord   = coord;
+          return writer.sample(s);
+        };
+
+        std::string texcoord = writer.varyingIn(0, 0);
+        std::string output = writer.fragmentOutput(0);
+
+        // Transform input texture coordinates to
+        // account for rotation and source rectangle
+        writer.line("mat3x2 coord_matrix = mat3x2(");
+        writer.line("  " + ubo(3) + ".xy,");
+        writer.line("  " + ubo(3) + ".zw,");
+        writer.line("  " + ubo(4) + ".xy);");
+        writer.line("");
+        writer.line("vec2 coord = coord_matrix * vec3(" + texcoord + ".xy, 1.0);");
+        writer.line("");
+        writer.line("// Fetch source image color");
+        writer.line("vec4 color = vec4(0.0, 0.0, 0.0, 1.0);");
+
+        if (planar) {
+          writer.line("color.g  = " + sample(2, "coord") + ".r;");
+          writer.line("color.rb = " + sample(3, "coord") + ".gr;");
+          writer.line("color.g  = clamp((color.g - " + ubo(4) + ".z) / (" + ubo(4) + ".w - " + ubo(4) + ".z), 0.0, 1.0);");
+        } else {
+          writer.line("color = " + sample(2, "coord") + ";");
+        }
+
+        writer.line("");
+        writer.line("// Color space transformation");
+        writer.line("mat3x4 color_matrix = mat3x4(");
+        writer.line("  " + ubo(0) + ",");
+        writer.line("  " + ubo(1) + ",");
+        writer.line("  " + ubo(2) + ");");
+        writer.line("");
+        writer.line(output + ".rgb = vec4(color.rgb, 1.0) * color_matrix;");
+        writer.line(output + ".a = color.a;");
+
+        writer.finish();
+        return true;
+      }
+
+      gl::GlslStageInfo stageInfo() const override {
+        gl::GlslStageInfo info;
+        info.inputMask = 0x1;
+        return info;
+      }
+
+    };
+
+  }
+#endif
 
   D3D11VideoProcessorEnumerator::D3D11VideoProcessorEnumerator(
           D3D11Device*            pDevice,
@@ -353,8 +474,13 @@ namespace dxvk {
           D3D11ImmediateContext*  pContext,
     const Rc<DxvkDevice>&         Device)
   : m_ctx(pContext) {
+#ifdef DXVK_BACKEND_GL
+    SpirvCodeBuffer vsCode;
+    SpirvCodeBuffer fsCode;
+#else
     SpirvCodeBuffer vsCode(d3d11_video_blit_vert);
     SpirvCodeBuffer fsCode(d3d11_video_blit_frag);
+#endif
 
     const std::array<DxvkResourceSlot, 4> fsResourceSlots = {{
       { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC               },
@@ -375,6 +501,11 @@ namespace dxvk {
     fsInfo.inputMask = 0x1;
     fsInfo.outputMask = 0x1;
     m_fs = new DxvkShader(fsInfo, std::move(fsCode));
+
+#ifdef DXVK_BACKEND_GL
+    m_vs->setGlslSource(new D3D11VideoBlitVsGlsl());
+    m_fs->setGlslSource(new D3D11VideoBlitFsGlsl());
+#endif
 
     DxvkSamplerCreateInfo samplerInfo;
     samplerInfo.magFilter       = VK_FILTER_LINEAR;

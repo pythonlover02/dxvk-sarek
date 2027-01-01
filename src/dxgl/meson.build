@@ -18,7 +18,6 @@ dxgl_src = files([
   'dxgl_objects.cpp',
   'dxgl_presenter.cpp',
   'dxgl_program.cpp',
-  'dxgl_spirv_glsl.cpp',
   'dxgl_state.cpp',
   'dxgl_swapchain_blitter.cpp',
 ])

@@ -8,7 +8,7 @@
 #include "../dxvk/dxvk_limits.h"
 #include "../dxvk/dxvk_shader.h"
 
-#include "dxgl_spirv_glsl.h"
+#include "dxgl_glsl.h"
 
 namespace dxvk {
 
@@ -208,20 +208,13 @@ namespace dxvk {
 
   private:
 
-    struct TranslatedShader {
-      std::vector<uint32_t> code;
-    };
-
     DxvkDevice* m_device;
     uint64_t    m_version = 0;
 
     std::unordered_map<GlProgramKey, std::unique_ptr<GlProgram>, DxvkHash, DxvkEq> m_programs;
     std::vector<std::unique_ptr<GlProgram>> m_builtins;
-    std::unordered_map<DxvkShader*, std::vector<uint32_t>> m_spirv;
 
     std::string m_cacheDir;
-
-    const std::vector<uint32_t>& getSpirv(DxvkShader* shader);
 
     gl::GlslStageInfo getStageInfo(DxvkShader* shader);
 

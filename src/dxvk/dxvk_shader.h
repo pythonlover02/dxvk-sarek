@@ -23,9 +23,8 @@ namespace dxvk {
   /**
    * \brief GLSL source of a shader
    *
-   * Shaders of the frontends that translate to GLSL themselves carry
-   * one, the GL backend translates them with the options of each
-   * program instead of going through SPIR-V.
+   * Every shader the GL backend runs carries one, which the
+   * backend translates with the options of each program.
    */
   class DxvkGlslSource : public RcObject {
 

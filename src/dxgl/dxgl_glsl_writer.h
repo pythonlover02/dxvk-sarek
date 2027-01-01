@@ -41,9 +41,9 @@ namespace dxvk::gl {
   /**
    * \brief Declarations and stage plumbing shared by the GLSL frontends
    *
-   * Emits the declarations the GL backend expects for the interface of a
-   * stage, the same names and resources the SPIR-V translator uses, so
-   * that the program cache binds both the same way.
+   * Emits the declarations the GL backend expects for the interface of
+   * a stage, the same names and resources for every shader, so that the
+   * program cache binds them all the same way.
    */
   class GlslWriter {
 
@@ -107,6 +107,9 @@ namespace dxvk::gl {
 
     /// Float at a byte offset of the push constants
     std::string pushFloat(uint32_t byteOffset, uint32_t components = 1);
+
+    /// Integer at a byte offset of the push constants
+    std::string pushInt(uint32_t byteOffset, uint32_t components = 1);
 
     /// Declares a sampler for a binding slot
     std::string sampler(uint32_t slot, GLenum target, bool shadow);
@@ -238,6 +241,8 @@ namespace dxvk::gl {
     std::string           m_fragOut0;
 
     std::string dummyBuiltin(const std::string& what, const std::string& type);
+
+    std::string pushValue(const char* array, const char* vecType, uint32_t byteOffset, uint32_t components);
 
     void markBindlessSamplers(std::string& decls);
     bool                  m_manualPosFixup = false;

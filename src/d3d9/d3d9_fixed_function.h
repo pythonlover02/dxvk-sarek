@@ -19,6 +19,7 @@ namespace dxvk {
 
   struct D3D9Options;
 
+#ifndef DXVK_BACKEND_GL
   struct D3D9FogContext {
     // General inputs...
     bool     IsPixel;
@@ -36,6 +37,7 @@ namespace dxvk {
     bool     HasSpecular;
     uint32_t Specular;
   };
+#endif
 
   struct D3D9FixedFunctionOptions {
     D3D9FixedFunctionOptions(const Rc<DxvkDevice>& device, const D3D9Options* options);
@@ -50,6 +52,7 @@ namespace dxvk {
     return 1.0f / (float(1 << bitDepth) - 1.0f);
   }
 
+#ifndef DXVK_BACKEND_GL
   // Returns new oFog if VS
   // Returns new oColor if PS
   uint32_t DoFixedFunctionFog(SpirvModule& spvModule, const D3D9FogContext& fogCtx);
@@ -75,6 +78,7 @@ namespace dxvk {
   uint32_t GetPointCoord(SpirvModule& spvModule, std::vector<uint32_t>& entryPointInterfaces);
 
   uint32_t GetSharedConstants(SpirvModule& spvModule);
+#endif
 
   constexpr uint32_t TCIOffset = 16;
   constexpr uint32_t TCIMask   = 0b111 << TCIOffset;

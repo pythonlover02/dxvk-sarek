@@ -3,10 +3,10 @@
 #include "d3d9_device.h"
 #include "d3d9_vertex_declaration.h"
 
-#include "../spirv/spirv_module.h"
-
 #ifdef DXVK_BACKEND_GL
 #include "../dxgl/dxgl_glsl_writer.h"
+#else
+#include "../spirv/spirv_module.h"
 #endif
 
 namespace dxvk {
@@ -82,6 +82,7 @@ namespace dxvk {
     }
   }
 
+#ifndef DXVK_BACKEND_GL
   class D3D9SWVPEmulatorGenerator {
 
   public:
@@ -304,8 +305,7 @@ namespace dxvk {
     DxvkResourceSlot      m_bufferResource;
 
   };
-
-#ifdef DXVK_BACKEND_GL
+#else
   /**
    * \brief Software vertex processing shader in GLSL
    *

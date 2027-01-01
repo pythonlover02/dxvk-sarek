@@ -203,35 +203,14 @@ namespace dxvk {
         i++;
       }
     }
-
-    m_spirv.erase(shader);
-  }
-
-
-  const std::vector<uint32_t>& GlProgramCache::getSpirv(DxvkShader* shader) {
-    auto entry = m_spirv.find(shader);
-
-    if (entry != m_spirv.end())
-      return entry->second;
-
-    // Shader code is stored compressed, dump() gives plain SPIR-V.
-    std::stringstream stream;
-    shader->dump(stream);
-
-    std::string bytes = stream.str();
-    std::vector<uint32_t> code(bytes.size() / sizeof(uint32_t));
-    std::memcpy(code.data(), bytes.data(), code.size() * sizeof(uint32_t));
-
-    return m_spirv.emplace(shader, std::move(code)).first->second;
   }
 
 
   gl::GlslStageInfo GlProgramCache::getStageInfo(DxvkShader* shader) {
-    if (shader->glslSource() != nullptr)
-      return shader->glslSource()->stageInfo();
+    if (shader->glslSource() == nullptr)
+      return gl::GlslStageInfo();
 
-    const auto& code = getSpirv(shader);
-    return gl::scanStage(code.data(), code.size());
+    return shader->glslSource()->stageInfo();
   }
 
 
@@ -341,16 +320,13 @@ namespace dxvk {
       options.specValues.emplace_back(uint32_t(DxvkSpecConstantId::ColorComponentMappings) + i, swizzle);
     }
 
-    bool translated;
-
-    if (shader->glslSource() != nullptr) {
-      translated = shader->glslSource()->translate(options, result);
-    } else {
-      const std::vector<uint32_t>& code = getSpirv(shader);
-      translated = gl::translateSpirvToGlsl(code.data(), code.size(), options, result);
+    // Every shader the GL backend runs carries its GLSL source
+    if (shader->glslSource() == nullptr) {
+      Logger::err(str::format("GL: ", shader->debugName(), " has no GLSL source"));
+      return false;
     }
 
-    if (!translated) {
+    if (!shader->glslSource()->translate(options, result)) {
       Logger::err(str::format("GL: Failed to translate ", shader->debugName(), ": ", result.error));
       return false;
     }
