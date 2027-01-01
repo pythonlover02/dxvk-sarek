@@ -2631,6 +2631,7 @@ namespace dxvk {
 
   template <typename T>
   void D3D9FFShader::Dump(D3D9DeviceEx* pDevice, const T& Key, const std::string& Name) {
+#ifndef DXVK_BACKEND_GL
     const std::string dumpPath = pDevice->GetDXVKDevice()->config().shaderDumpPath;
 
     if (dumpPath.size() != 0) {
@@ -2640,6 +2641,7 @@ namespace dxvk {
 
       m_shader->dump(dumpStream);
     }
+#endif
   }
 
 

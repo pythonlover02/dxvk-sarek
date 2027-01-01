@@ -8,6 +8,20 @@
 
 namespace dxvk {
 
+  /// Built-in shaders have no key, so the name of the empty key is
+  /// all they would get. Those are named by their GLSL instead.
+  static std::string shaderName(DxvkShader* shader, const std::string& source) {
+    if (shader->getShaderKey().type())
+      return shader->debugName();
+
+    if (source.empty())
+      return "built-in shader";
+
+    Sha1Hash hash = Sha1Hash::compute(source.data(), source.size());
+    return DxvkShaderKey(shader->info().stage, hash).toString();
+  }
+
+
   static uint32_t stageTextureUnits(const gl::Functions& gl, VkShaderStageFlagBits stage) {
     uint32_t index;
 
@@ -322,21 +336,40 @@ namespace dxvk {
 
     // Every shader the GL backend runs carries its GLSL source
     if (shader->glslSource() == nullptr) {
-      Logger::err(str::format("GL: ", shader->debugName(), " has no GLSL source"));
+      Logger::err(str::format("GL: ", shaderName(shader, std::string()), " has no GLSL source"));
       return false;
     }
 
     if (!shader->glslSource()->translate(options, result)) {
-      Logger::err(str::format("GL: Failed to translate ", shader->debugName(), ": ", result.error));
+      Logger::err(str::format("GL: Failed to translate ", shaderName(shader, std::string()), ": ", result.error));
       return false;
     }
 
+    std::string name = shaderName(shader, result.source);
+
     if (Logger::logLevel() <= LogLevel::Trace)
-      Logger::trace(str::format("GL: Translated ", shader->debugName(), ":\n", result.source));
+      Logger::trace(str::format("GL: Translated ", name, ":\n", result.source));
+
+    // The GLSL depends on the state the program is made for, so
+    // each version gets its own file
+    const std::string& dumpPath = m_device->config().shaderDumpPath;
+
+    if (!dumpPath.empty()) {
+      std::string file = name;
+
+      if (shader->getShaderKey().type()) {
+        Sha1Hash hash = Sha1Hash::compute(result.source.data(), result.source.size());
+        file = str::format(file, "_", hash.toString());
+      }
+
+      std::ofstream dumpStream(str::topath(str::format(dumpPath, "/", file, ".glsl").c_str()).c_str(),
+        std::ios_base::binary | std::ios_base::trunc);
+      dumpStream << result.source;
+    }
 
     // Without texture handles the link fails, say why
     if (result.samplerUnits > options.maxSamplers) {
-      Logger::warn(str::format("GL: ", shader->debugName(), " needs ", result.samplerUnits,
+      Logger::warn(str::format("GL: ", name, " needs ", result.samplerUnits,
         " texture units, the driver has ", options.maxSamplers,
         options.bindlessTextures ? "" : " and no GL_ARB_bindless_texture"));
     }

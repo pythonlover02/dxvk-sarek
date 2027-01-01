@@ -80,6 +80,7 @@ namespace dxvk {
       m_shaders[1]->setShaderKey({ VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, Key.sha1() });
     }
     
+#ifndef DXVK_BACKEND_GL
     if (dumpPath.size() != 0) {
       std::ofstream dumpStream(
         str::tows(str::format(dumpPath, "/", name, ".spv").c_str()).c_str(),
@@ -87,6 +88,7 @@ namespace dxvk {
       
       m_shaders[0]->dump(dumpStream);
     }
+#endif
 
     pDevice->GetDXVKDevice()->registerShader(m_shaders[0]);
 

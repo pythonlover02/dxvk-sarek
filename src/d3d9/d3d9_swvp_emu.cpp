@@ -523,6 +523,7 @@ namespace dxvk {
     shader->setShaderKey(key);
     pDevice->GetDXVKDevice()->registerShader(shader);
 
+#ifndef DXVK_BACKEND_GL
     const std::string dumpPath = pDevice->GetDXVKDevice()->config().shaderDumpPath;
 
     if (dumpPath.size() != 0) {
@@ -532,6 +533,7 @@ namespace dxvk {
 
       shader->dump(dumpStream);
     }
+#endif
     
     // Insert the new module into the lookup table. If another thread
     // has compiled the same shader in the meantime, we should return
