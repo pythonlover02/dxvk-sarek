@@ -254,6 +254,41 @@ namespace dxvk {
 
     const DxvkFormatInfo* formatInfo = imageFormatInfo(createInfo.format);
 
+    // Each plane is an image in the format of its views, the
+    // planes count their own memory
+    if (formatInfo->flags.test(DxvkFormatFlag::MultiPlane)) {
+      uint32_t planeCount = vk::getPlaneCount(formatInfo->aspectMask);
+
+      for (uint32_t i = 0; i < planeCount; i++) {
+        VkImageAspectFlags aspect = vk::getPlaneAspect(i);
+
+        DxvkImageCreateInfo planeInfo = createInfo;
+        planeInfo.format = gl::planeFormat(createInfo.format, i);
+        planeInfo.extent = util::computeMipLevelExtent(createInfo.extent, 0, createInfo.format, aspect);
+        planeInfo.flags &= ~(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT);
+        planeInfo.viewFormatCount = 0;
+        planeInfo.viewFormats = nullptr;
+
+        // Other view formats of the plane have the same size
+        small_vector<VkFormat, 4> planeViewFormats;
+
+        for (uint32_t j = 0; j < createInfo.viewFormatCount; j++) {
+          if (imageFormatInfo(createInfo.viewFormats[j])->elementSize == formatInfo->planes[i].elementSize)
+            planeViewFormats.push_back(createInfo.viewFormats[j]);
+        }
+
+        if (planeViewFormats.size() > 1) {
+          planeInfo.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+          planeInfo.viewFormatCount = planeViewFormats.size();
+          planeInfo.viewFormats = planeViewFormats.data();
+        }
+
+        m_planes.push_back(new DxvkImage(device, planeInfo, memFlags, tag));
+      }
+
+      return;
+    }
+
     for (uint32_t i = 0; i < createInfo.mipLevels; i++) {
       VkExtent3D blocks = util::computeBlockCount(mipLevelExtent(i), formatInfo->blockSize);
       m_memSize += blocks.width * blocks.height * blocks.depth
@@ -288,7 +323,11 @@ namespace dxvk {
     const DxvkImageViewCreateInfo&  info)
   : m_device(image->m_device), m_image(image), m_info(info),
     m_cookie(++s_cookie) {
-
+    // Views of a plane are views of the image holding it
+    if (m_image->isMultiPlane()) {
+      m_image = m_image->plane(m_info.aspect);
+      m_info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    }
   }
 
 

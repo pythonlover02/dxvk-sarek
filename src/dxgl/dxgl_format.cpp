@@ -621,6 +621,17 @@ namespace dxvk::gl {
   }
 
 
+  VkFormat planeFormat(VkFormat format, uint32_t plane) {
+    switch (format) {
+      case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM:
+        return plane ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM;
+
+      default:
+        return VK_FORMAT_UNDEFINED;
+    }
+  }
+
+
   GLint mapSwizzle(const FormatInfo& format, VkComponentSwizzle swizzle, uint32_t index) {
     switch (swizzle) {
       case VK_COMPONENT_SWIZZLE_ZERO: return GL_ZERO;

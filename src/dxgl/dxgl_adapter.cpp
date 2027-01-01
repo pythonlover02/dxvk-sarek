@@ -285,6 +285,29 @@ namespace dxvk {
   VkFormatProperties DxvkAdapter::formatProperties(VkFormat format) const {
     VkFormatProperties result = { };
 
+    // Multi-plane images are one texture per plane, they can be
+    // sampled and copied if the planes can. Views of the planes
+    // have the other features.
+    if (imageFormatInfo(format)->flags.test(DxvkFormatFlag::MultiPlane)) {
+      VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+        | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+        | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+
+      uint32_t planeCount = vk::getPlaneCount(imageFormatInfo(format)->aspectMask);
+
+      for (uint32_t i = 0; i < planeCount; i++) {
+        VkFormat plane = gl::planeFormat(format, i);
+
+        if (!plane || !gl::lookupFormat(m_gl, plane).internalFormat)
+          features = 0;
+        else if (!gl::isFormatFilterable(m_gl, plane))
+          features &= ~VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+      }
+
+      result.optimalTilingFeatures = features;
+      return result;
+    }
+
     gl::FormatInfo info = gl::lookupFormat(m_gl, format);
 
     if (info.internalFormat) {

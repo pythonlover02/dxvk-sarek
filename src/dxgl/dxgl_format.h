@@ -76,6 +76,17 @@ namespace dxvk::gl {
   bool isFormatFilterable(const Functions& gl, VkFormat format);
 
   /**
+   * \brief Format of one plane of a multi-plane format
+   *
+   * GL has no multi-plane textures, so each plane is a texture of its
+   * own in the format views of that plane use.
+   * \param [in] format Multi-plane format
+   * \param [in] plane Plane index
+   * \returns Plane format, or \c VK_FORMAT_UNDEFINED
+   */
+  VkFormat planeFormat(VkFormat format, uint32_t plane);
+
+  /**
    * \brief Checks whether image units take the format
    */
   bool isFormatStorage(const Functions& gl, VkFormat format);

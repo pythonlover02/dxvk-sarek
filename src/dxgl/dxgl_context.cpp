@@ -687,6 +687,25 @@ namespace dxvk {
   }
 
 
+  /**
+   * \brief Region of a plane in the image holding it
+   *
+   * Copies address multi-plane images in pixels of the image,
+   * the plane images have the size of the plane.
+   */
+  static void computePlaneRegion(
+    const Rc<DxvkImage>&      image,
+          VkImageAspectFlags  aspect,
+          VkOffset3D&         offset,
+          VkExtent3D&         extent) {
+    const DxvkPlaneFormatInfo& plane = image->formatInfo()->planes[vk::getPlaneIndex(aspect)];
+    offset.x /= int32_t(plane.blockSize.width);
+    offset.y /= int32_t(plane.blockSize.height);
+    extent.width  /= plane.blockSize.width;
+    extent.height /= plane.blockSize.height;
+  }
+
+
   void DxvkContext::copyBufferToImage(
     const Rc<DxvkImage>&      dstImage,
           VkImageSubresourceLayers dstSubresource,
@@ -698,6 +717,42 @@ namespace dxvk {
           VkDeviceSize        sliceAlignment) {
     m_cmd->trackResource(dstImage, DxvkAccess::Write);
     m_cmd->trackResource(srcBuffer, DxvkAccess::Read);
+
+    // Each layer holds the planes one after another, same as on Vulkan
+    if (dstImage->isMultiPlane()) {
+      VkDeviceSize layerOffset = srcOffset;
+
+      for (uint32_t i = 0; i < dstSubresource.layerCount; i++) {
+        VkDeviceSize planeOffset = layerOffset;
+
+        for (auto aspects = dstSubresource.aspectMask; aspects; ) {
+          VkImageAspectFlags aspect = vk::getNextAspect(aspects);
+          Rc<DxvkImage> plane = dstImage->plane(aspect);
+
+          VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT,
+            dstSubresource.mipLevel, dstSubresource.baseArrayLayer + i, 1 };
+          VkOffset3D offset = dstOffset;
+          VkExtent3D extent = dstExtent;
+          computePlaneRegion(dstImage, aspect, offset, extent);
+
+          copyBufferToImage(plane, layer, offset, extent,
+            srcBuffer, planeOffset, rowAlignment, sliceAlignment);
+
+          VkDeviceSize rowPitch, slicePitch;
+          computeCopyPitch(plane, plane->info().format, extent, rowAlignment, sliceAlignment, rowPitch, slicePitch);
+          planeOffset += slicePitch * extent.depth;
+        }
+
+        VkDeviceSize layerPitch = planeOffset - layerOffset;
+
+        if (sliceAlignment)
+          layerPitch = sliceAlignment >= layerPitch ? sliceAlignment : align(layerPitch, sliceAlignment);
+
+        layerOffset += layerPitch;
+      }
+
+      return;
+    }
 
     VkFormat format = dstImage->info().format;
     VkDeviceSize rowPitch, slicePitch;
@@ -724,6 +779,39 @@ namespace dxvk {
           VkExtent3D          extent) {
     m_cmd->trackResource(dstImage, DxvkAccess::Write);
     m_cmd->trackResource(srcImage, DxvkAccess::Read);
+
+    // One copy per plane. Like Vulkan, the region is in pixels of the
+    // image when the destination has planes, and in pixels of the plane
+    // when only the source has them.
+    if (dstImage->isMultiPlane() || srcImage->isMultiPlane()) {
+      VkImageAspectFlags aspectMask = dstImage->isMultiPlane()
+        ? dstSubresource.aspectMask : srcSubresource.aspectMask;
+
+      for (auto aspects = aspectMask; aspects; ) {
+        VkImageAspectFlags aspect = vk::getNextAspect(aspects);
+
+        VkImageSubresourceLayers dstLayers = dstSubresource;
+        VkImageSubresourceLayers srcLayers = srcSubresource;
+        VkOffset3D dstPlaneOffset = dstOffset;
+        VkOffset3D srcPlaneOffset = srcOffset;
+        VkExtent3D planeExtent = extent;
+
+        if (dstImage->isMultiPlane()) {
+          computePlaneRegion(dstImage, aspect, dstPlaneOffset, planeExtent);
+          VkExtent3D srcExtent = extent;
+          computePlaneRegion(dstImage, aspect, srcPlaneOffset, srcExtent);
+          dstLayers.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        }
+
+        if (srcImage->isMultiPlane())
+          srcLayers.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+
+        copyImage(dstImage->plane(aspect), dstLayers, dstPlaneOffset,
+          srcImage->plane(aspect), srcLayers, srcPlaneOffset, planeExtent);
+      }
+
+      return;
+    }
 
     m_cmd->record([cDst = dstImage.ptr(), dstSubresource, dstOffset,
       cSrc = srcImage.ptr(), srcSubresource, srcOffset, extent] (GlState& state) {
@@ -809,6 +897,42 @@ namespace dxvk {
           VkExtent3D          srcExtent) {
     m_cmd->trackResource(dstBuffer, DxvkAccess::Write);
     m_cmd->trackResource(srcImage, DxvkAccess::Read);
+
+    // Each layer holds the planes one after another, same as on Vulkan
+    if (srcImage->isMultiPlane()) {
+      VkDeviceSize layerOffset = dstOffset;
+
+      for (uint32_t i = 0; i < srcSubresource.layerCount; i++) {
+        VkDeviceSize planeOffset = layerOffset;
+
+        for (auto aspects = srcSubresource.aspectMask; aspects; ) {
+          VkImageAspectFlags aspect = vk::getNextAspect(aspects);
+          Rc<DxvkImage> plane = srcImage->plane(aspect);
+
+          VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT,
+            srcSubresource.mipLevel, srcSubresource.baseArrayLayer + i, 1 };
+          VkOffset3D offset = srcOffset;
+          VkExtent3D extent = srcExtent;
+          computePlaneRegion(srcImage, aspect, offset, extent);
+
+          copyImageToBuffer(dstBuffer, planeOffset, rowAlignment, sliceAlignment,
+            plane, layer, offset, extent);
+
+          VkDeviceSize rowPitch, slicePitch;
+          computeCopyPitch(plane, plane->info().format, extent, rowAlignment, sliceAlignment, rowPitch, slicePitch);
+          planeOffset += slicePitch * extent.depth;
+        }
+
+        VkDeviceSize layerPitch = planeOffset - layerOffset;
+
+        if (sliceAlignment)
+          layerPitch = sliceAlignment >= layerPitch ? sliceAlignment : align(layerPitch, sliceAlignment);
+
+        layerOffset += layerPitch;
+      }
+
+      return;
+    }
 
     VkFormat format = srcImage->info().format;
     VkDeviceSize rowPitch, slicePitch;
@@ -1180,6 +1304,31 @@ namespace dxvk {
           VkDeviceSize        pitchPerRow,
           VkDeviceSize        pitchPerLayer) {
     m_cmd->trackResource(image, DxvkAccess::Write);
+
+    // The rows of each plane follow the rows of the one before,
+    // with the same pitch, same as on Vulkan
+    if (image->isMultiPlane()) {
+      const char* layerData = reinterpret_cast<const char*>(data);
+
+      for (uint32_t i = 0; i < subresources.layerCount; i++) {
+        const char* planeData = layerData;
+
+        for (auto aspects = subresources.aspectMask; aspects; ) {
+          VkImageAspectFlags aspect = vk::getNextAspect(aspects);
+          Rc<DxvkImage> plane = image->plane(aspect);
+
+          VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT,
+            subresources.mipLevel, subresources.baseArrayLayer + i, 1 };
+
+          uploadImage(plane, layer, planeData, pitchPerRow, 0);
+          planeData += plane->mipLevelExtent(subresources.mipLevel).height * pitchPerRow;
+        }
+
+        layerData += pitchPerLayer;
+      }
+
+      return;
+    }
 
     VkExtent3D extent = image->mipLevelExtent(subresources.mipLevel);
 

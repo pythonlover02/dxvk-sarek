@@ -230,6 +230,28 @@ namespace dxvk {
       return m_texture.ptr();
     }
 
+    /**
+     * \brief Whether the planes are images of their own
+     */
+    bool isMultiPlane() const {
+      return m_planes.size() != 0;
+    }
+
+    /**
+     * \brief Image holding a plane of a multi-plane image
+     *
+     * GL has no multi-plane textures, so each plane is an image
+     * in the format of its views, at the size of the plane.
+     * \param [in] aspect Plane aspect
+     * \returns The plane image, or this image if it has no planes
+     */
+    DxvkImage* plane(VkImageAspectFlags aspect) {
+      if (!isMultiPlane() || (aspect & (VK_IMAGE_ASPECT_COLOR_BIT | VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)))
+        return this;
+
+      return m_planes[vk::getPlaneIndex(aspect)].ptr();
+    }
+
   private:
 
     DxvkDevice*           m_device;
@@ -239,6 +261,7 @@ namespace dxvk {
     VkDeviceSize          m_memSize = 0;
 
     small_vector<VkFormat, 4> m_viewFormats;
+    small_vector<Rc<DxvkImage>, 2> m_planes;
 
   };
 
