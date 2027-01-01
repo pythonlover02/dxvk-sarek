@@ -117,6 +117,8 @@ namespace dxvk::gl {
     X(PFNGLVERTEXATTRIBIPOINTERPROC,           glVertexAttribIPointer) \
     X(PFNGLVERTEXATTRIBDIVISORPROC,            glVertexAttribDivisor) \
     X(PFNGLVERTEXATTRIB4FPROC,                 glVertexAttrib4f) \
+    X(PFNGLVERTEXATTRIBI4IPROC,                glVertexAttribI4i) \
+    X(PFNGLVERTEXATTRIBI4UIPROC,               glVertexAttribI4ui) \
     X(PFNGLDRAWARRAYSINSTANCEDPROC,            glDrawArraysInstanced) \
     X(PFNGLDRAWELEMENTSINSTANCEDPROC,          glDrawElementsInstanced) \
     X(PFNGLDRAWELEMENTSBASEVERTEXPROC,         glDrawElementsBaseVertex) \

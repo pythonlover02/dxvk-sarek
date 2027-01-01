@@ -399,6 +399,7 @@ namespace dxvk {
     int32_t           m_appliedBaseVertex = 0;
     uint32_t          m_appliedBaseInstance = 0;
     uint32_t          m_appliedInputMask    = 0;
+    bool              m_constantAttributes  = false;
     bool              m_noFragmentShader    = false;
     uint32_t          m_appliedRestartIndex = 0;
     uint32_t          m_appliedPatchVertices = 0;
@@ -444,6 +445,11 @@ namespace dxvk {
     void applyResources();
 
     void applyVertexInput(int32_t baseVertex, uint32_t baseInstance);
+
+    void setRepeatedAttribute(GLuint location, const gl::VertexFormatInfo& format,
+      const GlBufferRange& vb, VkDeviceSize offset);
+
+    bool hasRepeatedAttributes() const;
 
     void applyRasterizerState();
 

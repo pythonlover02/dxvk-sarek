@@ -1,4 +1,6 @@
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "../dxvk/dxvk_spec_const.h"
 
@@ -1672,6 +1674,7 @@ namespace dxvk {
 
   void GlState::applyVertexInput(int32_t baseVertex, uint32_t baseInstance) {
     uint32_t enabled = 0;
+    m_constantAttributes = false;
 
     // Buffer creation and Legacy mode uploads go through the array
     // buffer binding, do not trust what we think is bound there.
@@ -1713,15 +1716,27 @@ namespace dxvk {
         continue;
       }
 
+      bool instanced = binding->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE;
+      uint32_t stride = vertexStrides[attr.binding];
+
+      // A stride of zero repeats the first element for every vertex and
+      // instance, where GL reads the elements tightly packed instead.
+      // A divisor that never advances keeps the first element, without
+      // divisors the attribute takes the value of that element.
+      bool repeat = !stride;
+
+      if (repeat && !gl.features.instancedArrays) {
+        setRepeatedAttribute(location, format, vb, attr.offset);
+        m_constantAttributes = true;
+        continue;
+      }
+
       GLuint buffer = vb.storage->glName();
 
       if (m_applied.arrayBuffer != buffer) {
         gl.glBindBuffer(GL_ARRAY_BUFFER, buffer);
         m_applied.arrayBuffer = buffer;
       }
-
-      bool instanced = binding->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE;
-      uint32_t stride = vertexStrides[attr.binding];
 
       // No base vertex or base instance in the draw, shift the
       // attribute pointers instead. GL adds the base instance
@@ -1744,8 +1759,10 @@ namespace dxvk {
       // A fetch rate of zero repeats the data of the first instance for all
       // instances. GL divisor zero means per vertex, the largest divisor
       // never advances.
-      if (gl.features.instancedArrays)
-        gl.glVertexAttribDivisor(location, instanced ? (binding->fetchRate ? binding->fetchRate : ~0u) : 0u);
+      if (gl.features.instancedArrays) {
+        GLuint divisor = instanced ? (binding->fetchRate ? binding->fetchRate : ~0u) : 0u;
+        gl.glVertexAttribDivisor(location, repeat ? ~0u : divisor);
+      }
 
       enabled |= 1u << location;
     }
@@ -1763,6 +1780,152 @@ namespace dxvk {
     }
 
     m_applied.enabledAttribs = enabled;
+  }
+
+
+  bool GlState::hasRepeatedAttributes() const {
+    for (uint32_t i = 0; i < bindingCount; i++) {
+      if (vertexBuffers[bindings[i].binding].storage && !vertexStrides[bindings[i].binding])
+        return true;
+    }
+
+    return false;
+  }
+
+
+  void GlState::setRepeatedAttribute(
+          GLuint              location,
+    const gl::VertexFormatInfo& format,
+    const GlBufferRange&      vb,
+          VkDeviceSize        offset) {
+    GLenum type = format.type;
+    bool packed = type == GL_UNSIGNED_INT_2_10_10_10_REV
+               || type == GL_INT_2_10_10_10_REV
+               || type == GL_UNSIGNED_INT_10F_11F_11F_REV;
+
+    uint32_t componentSize = 4;
+
+    switch (type) {
+      case GL_BYTE: case GL_UNSIGNED_BYTE: componentSize = 1; break;
+      case GL_SHORT: case GL_UNSIGNED_SHORT: case GL_HALF_FLOAT: componentSize = 2; break;
+      default: break;
+    }
+
+    VkDeviceSize size = packed ? 4 : VkDeviceSize(componentSize) * VkDeviceSize(format.size);
+
+    // Past the end of the buffer the element reads as zero
+    uint8_t data[16] = { };
+
+    if (offset + size <= vb.length)
+      readBuffer(vb, offset, size, data);
+
+    // Components the format does not have read as 0, 0, 0, 1
+    float f[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    int32_t n[4] = { 0, 0, 0, 1 };
+
+    if (type == GL_UNSIGNED_INT_2_10_10_10_REV || type == GL_INT_2_10_10_10_REV) {
+      uint32_t v;
+      std::memcpy(&v, data, 4);
+
+      for (uint32_t c = 0; c < 4; c++) {
+        uint32_t bits = c < 3 ? 10 : 2;
+        uint32_t raw = (v >> (10 * c)) & ((1u << bits) - 1u);
+
+        if (type == GL_UNSIGNED_INT_2_10_10_10_REV) {
+          f[c] = format.normalized ? float(raw) / float((1u << bits) - 1u) : float(raw);
+        } else {
+          int32_t value = int32_t(raw << (32 - bits)) >> (32 - bits);
+          f[c] = format.normalized ? std::max(float(value) / float((1 << (bits - 1)) - 1), -1.0f) : float(value);
+        }
+      }
+    } else if (type == GL_UNSIGNED_INT_10F_11F_11F_REV) {
+      uint32_t v;
+      std::memcpy(&v, data, 4);
+
+      // Unsigned small floats, 5 bit exponent and 6 or 5 bit mantissa
+      auto decode = [] (uint32_t value, uint32_t mantissaBits) {
+        uint32_t e = value >> mantissaBits;
+        uint32_t m = value & ((1u << mantissaBits) - 1u);
+
+        if (!e)
+          return std::ldexp(float(m), -14 - int32_t(mantissaBits));
+
+        if (e == 31)
+          return m ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+
+        return std::ldexp(1.0f + float(m) / float(1u << mantissaBits), int32_t(e) - 15);
+      };
+
+      f[0] = decode(v & 0x7FFu, 6);
+      f[1] = decode((v >> 11) & 0x7FFu, 6);
+      f[2] = decode(v >> 22, 5);
+    } else {
+      for (int32_t c = 0; c < format.size; c++) {
+        const uint8_t* src = data + c * componentSize;
+
+        switch (type) {
+          case GL_FLOAT: {
+            float v; std::memcpy(&v, src, 4);
+            f[c] = v;
+          } break;
+
+          case GL_HALF_FLOAT: {
+            uint16_t v; std::memcpy(&v, src, 2);
+            uint32_t e = (v >> 10) & 0x1Fu;
+            uint32_t m = v & 0x3FFu;
+            float r = !e ? std::ldexp(float(m), -24)
+              : (e == 31 ? (m ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity())
+                         : std::ldexp(1.0f + float(m) / 1024.0f, int32_t(e) - 15));
+            f[c] = (v & 0x8000u) ? -r : r;
+          } break;
+
+          case GL_UNSIGNED_BYTE:
+            n[c] = src[0];
+            f[c] = format.normalized ? float(src[0]) / 255.0f : float(src[0]);
+            break;
+
+          case GL_BYTE:
+            n[c] = int8_t(src[0]);
+            f[c] = format.normalized ? std::max(float(int8_t(src[0])) / 127.0f, -1.0f) : float(int8_t(src[0]));
+            break;
+
+          case GL_UNSIGNED_SHORT: {
+            uint16_t v; std::memcpy(&v, src, 2);
+            n[c] = v;
+            f[c] = format.normalized ? float(v) / 65535.0f : float(v);
+          } break;
+
+          case GL_SHORT: {
+            int16_t v; std::memcpy(&v, src, 2);
+            n[c] = v;
+            f[c] = format.normalized ? std::max(float(v) / 32767.0f, -1.0f) : float(v);
+          } break;
+
+          case GL_UNSIGNED_INT: case GL_INT: {
+            int32_t v; std::memcpy(&v, src, 4);
+            n[c] = v;
+            f[c] = type == GL_INT ? float(v) : float(uint32_t(v));
+          } break;
+
+          default:
+            break;
+        }
+      }
+    }
+
+    if (format.bgra)
+      std::swap(f[0], f[2]);
+
+    if (format.integer) {
+      bool isSigned = type == GL_BYTE || type == GL_SHORT || type == GL_INT;
+
+      if (isSigned && gl.glVertexAttribI4i)
+        gl.glVertexAttribI4i(location, n[0], n[1], n[2], n[3]);
+      else if (!isSigned && gl.glVertexAttribI4ui)
+        gl.glVertexAttribI4ui(location, uint32_t(n[0]), uint32_t(n[1]), uint32_t(n[2]), uint32_t(n[3]));
+    } else {
+      gl.glVertexAttrib4f(location, f[0], f[1], f[2], f[3]);
+    }
   }
 
 
@@ -1896,8 +2059,10 @@ namespace dxvk {
       m_program->posFixupVersion = m_posFixupVersion;
     }
 
+    // Attributes set from buffer data read it again, D3D lets
+    // applications write the buffer without binding it again
     if (dirty.test(GlDirtyFlag::VertexInput) || baseVertex != m_appliedBaseVertex || baseInstance != m_appliedBaseInstance
-     || m_program->vsInputMask != m_appliedInputMask) {
+     || m_program->vsInputMask != m_appliedInputMask || m_constantAttributes) {
       applyVertexInput(baseVertex, baseInstance);
       m_appliedBaseVertex = baseVertex;
       m_appliedBaseInstance = baseInstance;
@@ -1983,7 +2148,9 @@ namespace dxvk {
           uint32_t            instanceCount,
           uint32_t            firstVertex,
           uint32_t            firstInstance) {
-    bool baseInstance = firstInstance && gl.features.baseInstance;
+    // GL adds the base instance to instanced elements, the repeated
+    // ones included, so those draws shift the pointers instead
+    bool baseInstance = firstInstance && gl.features.baseInstance && !hasRepeatedAttributes();
     m_vertexRange = { firstVertex, vertexCount, firstInstance, instanceCount };
     prepareDraw(0, baseInstance ? 0 : firstInstance);
 
@@ -2363,7 +2530,7 @@ namespace dxvk {
           int32_t             vertexOffset,
           uint32_t            firstInstance) {
     bool useBaseVertex = gl.features.baseVertex && vertexOffset != 0;
-    bool baseInstance = firstInstance && gl.features.baseInstance;
+    bool baseInstance = firstInstance && gl.features.baseInstance && !hasRepeatedAttributes();
     m_vertexRange = indexedVertexRange(indexCount, firstIndex, vertexOffset);
     m_vertexRange.firstInstance = firstInstance;
     m_vertexRange.instanceCount = instanceCount;
